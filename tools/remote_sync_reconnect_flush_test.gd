@@ -1,10 +1,12 @@
 extends Node
 
 const RemoteSyncScript := preload("res://scripts/remote_sync.gd")
+const HttpApiScript := preload("res://scripts/http_api.gd")
 
 
 class FakeHttpApi extends Node:
 	var heartbeat_attempts := 0
+	var heartbeat_responses: Array[Dictionary] = []
 	var result_attempts := 0
 	var result_event_ids: Array[String] = []
 
@@ -12,6 +14,8 @@ class FakeHttpApi extends Node:
 		if path == "/api/playtime/heartbeat":
 			heartbeat_attempts += 1
 			await get_tree().create_timer(0.02).timeout
+			if not heartbeat_responses.is_empty():
+				return heartbeat_responses.pop_front()
 			if heartbeat_attempts == 1:
 				return {"ok": false, "status": 0, "body": {}, "error": "synthetic offline"}
 			return {"ok": true, "status": 200, "body": {"can_play": true, "daily_limit_minutes": 60, "remaining_minutes": 60, "remaining_seconds": 3600}}
@@ -101,7 +105,45 @@ func _run() -> void:
 	await get_tree().create_timer(0.1).timeout
 	_expect(_transport.result_attempts == 2 and _transport.result_event_ids == ["qa-reconnect-result-001", "qa-reconnect-result-001"], "retry reuses the same idempotent result identity")
 	_expect((_remote.call("_load_pending") as Array).is_empty(), "a successful replay removes the acknowledged result from the outbox")
+	await _assert_retry_after_honored()
 	_finish()
+
+
+func _assert_retry_after_honored() -> void:
+	var api := HttpApiScript.new()
+	_expect(int(api.call("_parse_retry_after_seconds", PackedStringArray([
+		"Content-Type: application/json", "Retry-After: 60",
+	]))) == 60, "Retry-After delta seconds are parsed")
+	_expect(int(api.call("_parse_retry_after_seconds", PackedStringArray([
+		"retry-after: 7",
+	]))) == 7, "Retry-After header names are parsed case-insensitively")
+	_expect(int(api.call("_parse_retry_after_seconds", PackedStringArray([
+		"Retry-After: 60", "retry-after: 120",
+	]))) == 0, "ambiguous duplicate Retry-After headers are ignored")
+	_expect(int(api.call("_parse_retry_after_seconds", PackedStringArray([
+		"Retry-After: invalid",
+	]))) == 0, "invalid Retry-After values are ignored")
+	_expect(int(api.call("_parse_retry_after_seconds", PackedStringArray([
+		"Retry-After: 999999",
+	]))) == 3600, "Retry-After delay is capped at one hour")
+	api.free()
+
+	var previous_attempts := _transport.heartbeat_attempts
+	_transport.heartbeat_responses = [
+		{"ok": true, "status": 503, "body": {"code": "PRE026_RECOVERY_MAINTENANCE"}, "retry_after_seconds": 60},
+		{"ok": true, "status": 200, "body": {"can_play": true, "daily_limit_minutes": 60, "remaining_minutes": 60, "remaining_seconds": 3600}},
+	]
+	await _remote.call("_refresh_playtime_lease")
+	var deadline := int(_remote.get("_playtime_heartbeat_retry_after_until_msec"))
+	var remaining_msec := deadline - Time.get_ticks_msec()
+	_expect(remaining_msec > 59000 and remaining_msec <= 60000, "maintenance response starts the server-specified heartbeat cooldown")
+	_expect(bool(_remote.call("_has_active_playtime_lease")), "maintenance response keeps the current lease for a later retry")
+	await _remote.call("_refresh_playtime_lease")
+	_expect(_transport.heartbeat_attempts == previous_attempts + 1, "heartbeat is not retried during Retry-After")
+	_remote.set("_playtime_heartbeat_retry_after_until_msec", Time.get_ticks_msec() - 1)
+	_remote.set("_playtime_heartbeat_elapsed", 0.0)
+	await _remote.call("_refresh_playtime_lease")
+	_expect(_transport.heartbeat_attempts == previous_attempts + 2, "heartbeat resumes after Retry-After expires")
 
 
 func _expect(condition: bool, label: String) -> void:

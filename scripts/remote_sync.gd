@@ -18,6 +18,7 @@ var _session_start_in_progress: bool = false
 var _playtime_end_in_progress: bool = false
 var _playtime_heartbeat_in_progress: bool = false
 var _playtime_heartbeat_elapsed: float = 0.0
+var _playtime_heartbeat_retry_after_until_msec: int = 0
 var _playtime_timeout_handled: bool = false
 var _playtime_timeout_pending: bool = false
 var _app_close_in_progress: bool = false
@@ -138,6 +139,9 @@ func _process(delta: float) -> void:
 		return
 	if not _has_active_playtime_lease():
 		return
+	if Time.get_ticks_msec() < _playtime_heartbeat_retry_after_until_msec:
+		return
+	_playtime_heartbeat_retry_after_until_msec = 0
 	_playtime_heartbeat_elapsed += delta
 	if _playtime_heartbeat_elapsed >= PLAYTIME_HEARTBEAT_INTERVAL_SECONDS and not _playtime_heartbeat_in_progress:
 		_playtime_heartbeat_elapsed = 0.0
@@ -366,6 +370,7 @@ func _invalidate_playtime_lease() -> void:
 	_current_playtime_parent_id = ""
 	_current_playtime_learning_cycle_version = -1
 	_playtime_heartbeat_elapsed = 0.0
+	_playtime_heartbeat_retry_after_until_msec = 0
 
 
 func _activity_acknowledgement_key(event_key: String, student_id: String = "") -> String:
@@ -800,6 +805,9 @@ func _send_playtime_heartbeat_request(lease: Dictionary = {}) -> Dictionary:
 func _refresh_playtime_lease() -> void:
 	if _playtime_heartbeat_in_progress or not _has_active_playtime_lease():
 		return
+	if Time.get_ticks_msec() < _playtime_heartbeat_retry_after_until_msec:
+		return
+	_playtime_heartbeat_retry_after_until_msec = 0
 	_playtime_heartbeat_in_progress = true
 	var lease := _capture_playtime_lease_identity()
 	var result := await _send_playtime_heartbeat_request(lease)
@@ -820,6 +828,12 @@ func _refresh_playtime_lease() -> void:
 		return
 	var response_body: Variant = result.get("body", null)
 	var response_status := GameState.safe_int_value(result.get("status", 0), 0)
+	if response_status in [429, 503]:
+		var retry_after_seconds := GameState.safe_int_value(result.get("retry_after_seconds", 0), 0)
+		if retry_after_seconds > 0:
+			var bounded_retry_after := clampi(retry_after_seconds, 1, 3600)
+			_playtime_heartbeat_retry_after_until_msec = Time.get_ticks_msec() + bounded_retry_after * 1000
+			_playtime_heartbeat_elapsed = PLAYTIME_HEARTBEAT_INTERVAL_SECONDS
 	if (
 		bool(result.get("ok", false))
 		and response_status >= 200
@@ -997,6 +1011,7 @@ func _start_playtime_session(override_payload: Dictionary = {}) -> Dictionary:
 			_current_playtime_parent_id = requested_parent_id
 			_current_playtime_learning_cycle_version = int(GameState.learning_cycle_version)
 			_playtime_heartbeat_elapsed = 0.0
+			_playtime_heartbeat_retry_after_until_msec = 0
 			_playtime_timeout_handled = false
 			if _current_playtime_session_id != 0 and not _current_playtime_session_credential.is_empty():
 				await _create_activity_log("Playing", "Gameplay session started", requested_payload)
