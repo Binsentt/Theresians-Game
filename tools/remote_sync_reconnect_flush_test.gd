@@ -129,6 +129,20 @@ func _assert_retry_after_honored() -> void:
 	api.free()
 
 	var previous_attempts := _transport.heartbeat_attempts
+	var previous_result_attempts := _transport.result_attempts
+	var previous_result_event_count := _transport.result_event_ids.size()
+	var maintenance_result_id := "qa-pre026-pending-result-001"
+	_remote.call("_enqueue_pending_result", {
+		"student_id": "98765432",
+		"parent_id": "654321",
+		"learning_cycle_version": 0,
+		"result_event_id": maintenance_result_id,
+		"question_id": "synthetic-maintenance-question",
+		"score": 1,
+		"total_items": 1,
+	})
+	_expect(_queued_result_event_ids() == [maintenance_result_id], "synthetic pending save is queued before pre-026 maintenance")
+
 	_transport.heartbeat_responses = [
 		{"ok": true, "status": 503, "body": {"code": "PRE026_RECOVERY_MAINTENANCE"}, "retry_after_seconds": 60},
 		{"ok": true, "status": 200, "body": {"can_play": true, "daily_limit_minutes": 60, "remaining_minutes": 60, "remaining_seconds": 3600}},
@@ -138,12 +152,34 @@ func _assert_retry_after_honored() -> void:
 	var remaining_msec := deadline - Time.get_ticks_msec()
 	_expect(remaining_msec > 59000 and remaining_msec <= 60000, "maintenance response starts the server-specified heartbeat cooldown")
 	_expect(bool(_remote.call("_has_active_playtime_lease")), "maintenance response keeps the current lease for a later retry")
+	_expect(_transport.result_attempts == previous_result_attempts, "503 maintenance response does not send or acknowledge the pending save")
+	_expect(_queued_result_event_ids() == [maintenance_result_id], "503 maintenance response preserves the same queued save")
 	await _remote.call("_refresh_playtime_lease")
 	_expect(_transport.heartbeat_attempts == previous_attempts + 1, "heartbeat is not retried during Retry-After")
+	_expect(_transport.result_attempts == previous_result_attempts, "pending save is not retried before Retry-After expires")
+	_expect(_queued_result_event_ids() == [maintenance_result_id], "pending save remains queued throughout the maintenance cooldown")
 	_remote.set("_playtime_heartbeat_retry_after_until_msec", Time.get_ticks_msec() - 1)
 	_remote.set("_playtime_heartbeat_elapsed", 0.0)
 	await _remote.call("_refresh_playtime_lease")
 	_expect(_transport.heartbeat_attempts == previous_attempts + 2, "heartbeat resumes after Retry-After expires")
+	await get_tree().create_timer(0.1).timeout
+	_expect(_transport.result_attempts == previous_result_attempts + 1, "recovered heartbeat flushes the pending save exactly once")
+	_expect(_transport.result_event_ids.slice(previous_result_event_count) == [maintenance_result_id], "recovery sends the same queued event idempotency key")
+	_expect(_queued_result_event_ids().is_empty(), "successful recovery response acknowledges and removes the pending save")
+
+
+func _queued_result_event_ids() -> Array[String]:
+	var result_ids: Array[String] = []
+	var pending: Variant = _remote.call("_load_pending")
+	if not (pending is Array):
+		return result_ids
+	for item: Variant in pending:
+		if not (item is Dictionary) or String(item.get("kind", "")) != "result":
+			continue
+		var payload: Variant = item.get("payload", {})
+		if payload is Dictionary:
+			result_ids.append(String(payload.get("result_event_id", "")))
+	return result_ids
 
 
 func _expect(condition: bool, label: String) -> void:
