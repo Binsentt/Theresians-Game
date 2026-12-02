@@ -11,6 +11,7 @@ class FakeHttpApi extends Node:
 	var start_responses: Array[Dictionary] = []
 	var result_attempts := 0
 	var result_event_ids: Array[String] = []
+	var result_responses: Array[Dictionary] = []
 
 	func request_post(path: String, payload: Dictionary) -> Dictionary:
 		if path == "/api/playtime/start":
@@ -31,6 +32,8 @@ class FakeHttpApi extends Node:
 			result_attempts += 1
 			result_event_ids.append(String(payload.get("result_event_id", "")))
 			await get_tree().create_timer(0.02).timeout
+			if not result_responses.is_empty():
+				return result_responses.pop_front()
 			if result_attempts == 1:
 				return {"ok": true, "status": 0, "body": {}}
 			return {"ok": true, "status": 201, "body": {}}
@@ -201,6 +204,27 @@ func _assert_retry_after_honored_for_pending_session_start() -> void:
 	await _remote.call("_flush_pending")
 	_expect(_transport.start_attempts == previous_start_attempts + 1, "pending flush does not retry playtime start before Retry-After expires")
 	_expect(_queued_result_event_ids() == [result_id], "pending save remains queued during playtime-start cooldown")
+
+	var previous_result_attempts := _transport.result_attempts
+	_remote.set("_current_playtime_session_id", 97003)
+	_remote.set("_current_playtime_session_credential", "qa-only-recovered-lease")
+	_remote.set("_current_playtime_student_id", GameState.safe_text_value(GameState.student_id))
+	_remote.set("_current_playtime_parent_id", GameState.safe_text_value(GameState.parent_id))
+	_remote.set("_current_playtime_learning_cycle_version", int(GameState.learning_cycle_version))
+	_remote.set("_playtime_heartbeat_elapsed", 0.0)
+	_remote.set("_playtime_heartbeat_retry_after_until_msec", Time.get_ticks_msec() - 1)
+	_transport.result_responses = [
+		{"ok": true, "status": 503, "body": {"code": "PRE026_RECOVERY_MAINTENANCE"}, "retry_after_seconds": 60},
+	]
+	await _remote.call("_flush_pending")
+	deadline = int(_remote.get("_playtime_heartbeat_retry_after_until_msec"))
+	remaining_msec = deadline - Time.get_ticks_msec()
+	_expect(remaining_msec > 59000 and remaining_msec <= 60000, "maintenance Retry-After on a queued result starts the cooldown")
+	_expect(_transport.result_attempts == previous_result_attempts + 1, "queued result is attempted once before the cooldown")
+	_expect(_queued_result_event_ids() == [result_id], "503 pending result remains queued without acknowledgement")
+	await _remote.call("_flush_pending")
+	_expect(_transport.result_attempts == previous_result_attempts + 1, "pending flush does not resend a result before Retry-After expires")
+	_expect(_queued_result_event_ids() == [result_id], "pending result remains queued during its Retry-After cooldown")
 
 
 func _queued_result_event_ids() -> Array[String]:
