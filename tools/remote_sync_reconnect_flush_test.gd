@@ -139,9 +139,6 @@ func _assert_retry_after_honored() -> void:
 	]))) == 3600, "Retry-After delay is capped at one hour")
 	api.free()
 
-	var previous_attempts := _transport.heartbeat_attempts
-	var previous_result_attempts := _transport.result_attempts
-	var previous_result_event_count := _transport.result_event_ids.size()
 	var maintenance_result_id := "qa-pre026-pending-result-001"
 	_remote.call("_enqueue_pending_result", {
 		"student_id": "98765432",
@@ -154,6 +151,27 @@ func _assert_retry_after_honored() -> void:
 	})
 	_expect(_queued_result_event_ids() == [maintenance_result_id], "synthetic pending save is queued before pre-026 maintenance")
 
+	var heartbeat_retry_cases: Array[Dictionary] = [
+		{"status": 429, "code": "API_RATE_LIMITED"},
+	]
+	for retry_case in heartbeat_retry_cases:
+		var attempts_before := _transport.heartbeat_attempts
+		var result_attempts_before := _transport.result_attempts
+		_transport.heartbeat_responses = [
+			{"ok": false, "status": int(retry_case.get("status", 0)), "body": {"code": String(retry_case.get("code", ""))}, "retry_after_seconds": 60},
+		]
+		await _remote.call("_refresh_playtime_lease")
+		var retry_deadline := int(_remote.get("_playtime_heartbeat_retry_after_until_msec"))
+		var retry_remaining_msec := retry_deadline - Time.get_ticks_msec()
+		_expect(retry_remaining_msec > 59000 and retry_remaining_msec <= 60000 and bool(_remote.call("_has_active_playtime_lease")) and _queued_result_event_ids() == [maintenance_result_id], "429 heartbeat starts Retry-After cooldown and preserves the active lease and queued save")
+		await _remote.call("_refresh_playtime_lease")
+		_expect(_transport.heartbeat_attempts == attempts_before + 1 and _transport.result_attempts == result_attempts_before and _queued_result_event_ids() == [maintenance_result_id], "heartbeat cooldown suppresses retries and preserves the pending save after 429")
+		_remote.set("_playtime_heartbeat_retry_after_until_msec", Time.get_ticks_msec() - 1)
+		_remote.set("_playtime_heartbeat_elapsed", 0.0)
+
+	var previous_attempts := _transport.heartbeat_attempts
+	var previous_result_attempts := _transport.result_attempts
+	var previous_result_event_count := _transport.result_event_ids.size()
 	_transport.heartbeat_responses = [
 		{"ok": true, "status": 503, "body": {"code": "PRE026_RECOVERY_MAINTENANCE"}, "retry_after_seconds": 60},
 		{"ok": true, "status": 200, "body": {"can_play": true, "daily_limit_minutes": 60, "remaining_minutes": 60, "remaining_seconds": 3600}},
