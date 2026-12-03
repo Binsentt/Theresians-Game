@@ -17,7 +17,9 @@ var _current_playtime_learning_cycle_version: int = -1
 var _session_start_in_progress: bool = false
 var _playtime_end_in_progress: bool = false
 var _playtime_heartbeat_in_progress: bool = false
+# Shared server backoff for retryable write responses; the heartbeat loop is one consumer.
 var _playtime_heartbeat_elapsed: float = 0.0
+var _playtime_heartbeat_retry_after_until_msec: int = 0
 var _playtime_timeout_handled: bool = false
 var _playtime_timeout_pending: bool = false
 var _app_close_in_progress: bool = false
@@ -137,6 +139,8 @@ func _process(delta: float) -> void:
 	if _remote_writes_blocked():
 		return
 	if not _has_active_playtime_lease():
+		return
+	if _is_server_retry_after_active():
 		return
 	_playtime_heartbeat_elapsed += delta
 	if _playtime_heartbeat_elapsed >= PLAYTIME_HEARTBEAT_INTERVAL_SECONDS and not _playtime_heartbeat_in_progress:
@@ -797,8 +801,30 @@ func _send_playtime_heartbeat_request(lease: Dictionary = {}) -> Dictionary:
 	})
 
 
+func _record_server_retry_after(result: Dictionary) -> void:
+	var response_status := GameState.safe_int_value(result.get("status", 0), 0)
+	if response_status not in [429, 503]:
+		return
+	var retry_after_seconds := GameState.safe_int_value(result.get("retry_after_seconds", 0), 0)
+	if retry_after_seconds <= 0:
+		return
+	var bounded_retry_after := clampi(retry_after_seconds, 1, 3600)
+	var requested_deadline := Time.get_ticks_msec() + bounded_retry_after * 1000
+	_playtime_heartbeat_retry_after_until_msec = maxi(_playtime_heartbeat_retry_after_until_msec, requested_deadline)
+	_playtime_heartbeat_elapsed = PLAYTIME_HEARTBEAT_INTERVAL_SECONDS
+
+
+func _is_server_retry_after_active() -> bool:
+	if Time.get_ticks_msec() < _playtime_heartbeat_retry_after_until_msec:
+		return true
+	_playtime_heartbeat_retry_after_until_msec = 0
+	return false
+
+
 func _refresh_playtime_lease() -> void:
 	if _playtime_heartbeat_in_progress or not _has_active_playtime_lease():
+		return
+	if _is_server_retry_after_active():
 		return
 	_playtime_heartbeat_in_progress = true
 	var lease := _capture_playtime_lease_identity()
@@ -820,6 +846,7 @@ func _refresh_playtime_lease() -> void:
 		return
 	var response_body: Variant = result.get("body", null)
 	var response_status := GameState.safe_int_value(result.get("status", 0), 0)
+	_record_server_retry_after(result)
 	if (
 		bool(result.get("ok", false))
 		and response_status >= 200
@@ -917,6 +944,8 @@ func _start_playtime_session(override_payload: Dictionary = {}) -> Dictionary:
 			"can_play": true,
 			"learning_cycle": GameState.get_learning_cycle_descriptor(),
 		}
+	if _is_server_retry_after_active():
+		return {"ok": false, "error": "The server requested a retry delay.", "should_block": false, "can_play": false}
 	if _session_start_in_progress:
 		return {"ok": false, "error": "Playtime session start already pending", "should_block": false, "can_play": false}
 	if _playtime_end_in_progress:
@@ -928,6 +957,7 @@ func _start_playtime_session(override_payload: Dictionary = {}) -> Dictionary:
 		# already moved to the next profile.
 		var previous_lease := _capture_playtime_lease_identity()
 		var end_result := await _send_playtime_end_request(previous_lease)
+		_record_server_retry_after(end_result)
 		var end_status := GameState.safe_int_value(end_result.get("status", 0), 0)
 		var old_lease_closed := bool(end_result.get("ok", false)) and end_status >= 200 and end_status < 300
 		var old_lease_rejected := end_status in [401, 403, 404, 409]
@@ -951,6 +981,7 @@ func _start_playtime_session(override_payload: Dictionary = {}) -> Dictionary:
 	var final_result: Dictionary = {}
 	
 	result = await _send_playtime_start_request(requested_payload)
+	_record_server_retry_after(result)
 	var result_ok := bool(result.get("ok", false))
 	var result_status := GameState.safe_int_value(result.get("status", 0), 0)
 	var result_body: Dictionary = {}
@@ -997,6 +1028,7 @@ func _start_playtime_session(override_payload: Dictionary = {}) -> Dictionary:
 			_current_playtime_parent_id = requested_parent_id
 			_current_playtime_learning_cycle_version = int(GameState.learning_cycle_version)
 			_playtime_heartbeat_elapsed = 0.0
+			_playtime_heartbeat_retry_after_until_msec = 0
 			_playtime_timeout_handled = false
 			if _current_playtime_session_id != 0 and not _current_playtime_session_credential.is_empty():
 				await _create_activity_log("Playing", "Gameplay session started", requested_payload)
@@ -1447,6 +1479,8 @@ func _reconcile_processed_pending_items(processed_counts: Dictionary) -> void:
 func _flush_pending(allow_lease_recovery: bool = true) -> void:
 	if _remote_writes_blocked() or GameState.historical_replay_mode:
 		return
+	if _is_server_retry_after_active():
+		return
 	if _pending_flush_in_progress:
 		_pending_flush_requested = true
 		return
@@ -1542,6 +1576,7 @@ func _flush_pending(allow_lease_recovery: bool = true) -> void:
 		var sent_parent_id := _current_playtime_parent_id
 		var sent_cycle_version := _current_playtime_learning_cycle_version
 		var result: Dictionary = await http.request_post(path, payload)
+		_record_server_retry_after(result)
 		if _is_learning_cycle_changed(result):
 			print("RemoteSync: removed a stale pending item from the queue.")
 			_mark_pending_item_processed(processed_counts, item)
