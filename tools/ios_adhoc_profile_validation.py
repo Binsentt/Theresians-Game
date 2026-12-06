@@ -15,7 +15,7 @@ class ProfileValidationError(ValueError):
     pass
 
 
-UDID_PATTERN = re.compile(r"[A-Fa-f0-9]{40}")
+UDID_PATTERN = re.compile(r"(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{8}-[A-Fa-f0-9]{16})")
 BUNDLE_PATTERN = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 
 

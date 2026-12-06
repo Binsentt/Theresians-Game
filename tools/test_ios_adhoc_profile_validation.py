@@ -72,12 +72,12 @@ class AdHocProfileValidationTests(unittest.TestCase):
         modern = "01234567-89abcdef01234567"
         profile = self.profile()
         profile["ProvisionedDevices"] = [modern, modern.upper()]
-        with self.assertRaises(ProfileValidationError):
+        with self.assertRaisesRegex(ProfileValidationError, "duplicate registered-device"):
             self.validate(profile, expected=modern)
 
     def test_modern_udid_case_only_duplicates_are_rejected_in_expected_devices(self):
         modern = "01234567-89abcdef01234567"
-        with self.assertRaises(ProfileValidationError):
+        with self.assertRaisesRegex(ProfileValidationError, "duplicate UDIDs"):
             self.validate(expected=modern + "," + modern.upper())
 
     def test_malformed_expected_udid_formats_are_rejected(self):
