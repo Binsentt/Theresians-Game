@@ -49,6 +49,73 @@ class AdHocProfileValidationTests(unittest.TestCase):
         self.assertEqual(result["eligible_device_count"], 2)
         self.assertEqual(result["expected_device_count"], 2)
 
+    def test_mixed_legacy_and_modern_udids_match_case_insensitively(self):
+        modern = "01234567-89abcdef01234567"
+        profile = self.profile()
+        profile["ProvisionedDevices"] = [self.device_a.lower(), modern.upper()]
+
+        result = self.validate(profile, expected=self.device_a.upper() + "," + modern.lower())
+
+        self.assertEqual(result["eligible_device_count"], 2)
+        self.assertEqual(result["expected_device_count"], 2)
+
+    def test_expected_device_set_must_exactly_match_profile_devices(self):
+        profile = self.profile()
+        with self.assertRaises(ProfileValidationError):
+            self.validate(profile, expected=self.device_a + "," + "C" * 40)
+
+        profile["ProvisionedDevices"] = [self.device_a]
+        with self.assertRaises(ProfileValidationError):
+            self.validate(profile, expected=self.device_a + "," + self.device_b)
+
+    def test_modern_udid_case_only_duplicates_are_rejected_in_profile(self):
+        modern = "01234567-89abcdef01234567"
+        profile = self.profile()
+        profile["ProvisionedDevices"] = [modern, modern.upper()]
+        with self.assertRaises(ProfileValidationError):
+            self.validate(profile, expected=modern)
+
+    def test_modern_udid_case_only_duplicates_are_rejected_in_expected_devices(self):
+        modern = "01234567-89abcdef01234567"
+        with self.assertRaises(ProfileValidationError):
+            self.validate(expected=modern + "," + modern.upper())
+
+    def test_malformed_expected_udid_formats_are_rejected(self):
+        malformed = [
+            "A" * 39,
+            "A" * 41,
+            "G" * 40,
+            "0123456-89abcdef01234567",
+            "012345678-9abcdef01234567",
+            "01234567-89abcde",
+            "01234567-89abcdef012345678",
+            "01234567-89abcdef0123456G",
+            "01234567--89abcdef01234567",
+        ]
+        for udid in malformed:
+            with self.subTest(udid=udid):
+                with self.assertRaises(ProfileValidationError):
+                    self.validate(expected=udid)
+
+    def test_malformed_profile_udid_formats_are_rejected(self):
+        malformed = [
+            "A" * 39,
+            "A" * 41,
+            "G" * 40,
+            "0123456-89abcdef01234567",
+            "012345678-9abcdef01234567",
+            "01234567-89abcde",
+            "01234567-89abcdef012345678",
+            "01234567-89abcdef0123456G",
+            "01234567--89abcdef01234567",
+        ]
+        for udid in malformed:
+            with self.subTest(udid=udid):
+                profile = self.profile()
+                profile["ProvisionedDevices"] = [udid]
+                with self.assertRaises(ProfileValidationError):
+                    self.validate(profile, expected=self.device_a)
+
     def test_wrong_team_is_rejected(self):
         profile = self.profile()
         profile["TeamIdentifier"] = ["0000000000"]
