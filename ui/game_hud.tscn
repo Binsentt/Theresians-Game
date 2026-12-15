@@ -1,72 +1,76 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://c6uxl2fp7a7it"]
 
-[ext_resource type="Script" path="res://scripts/game_hud.gd" id="1_script"]
-[ext_resource type="FontFile" path="res://Font/PressStart2P.ttf" id="2_font"]
+[ext_resource type="Script" uid="uid://c6mg75ukp0ype" path="res://scripts/game_hud.gd" id="1_script"]
+[ext_resource type="FontFile" uid="uid://e1m7150gckir" path="res://Font/PressStart2P.ttf" id="2_font"]
 
 [sub_resource type="StyleBoxFlat" id="time_panel"]
-bg_color = Color(0.0352941, 0.0509804, 0.117647, 0.96)
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.0352941, 0.0509804, 0.117647, 0.96)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(0.94902, 0.823529, 0.443137, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="quest_guide"]
-bg_color = Color(0.0431373, 0.054902, 0.121569, 0.95)
 content_margin_left = 9.0
 content_margin_top = 5.0
 content_margin_right = 9.0
 content_margin_bottom = 5.0
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.0431373, 0.054902, 0.121569, 0.95)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(0.94902, 0.823529, 0.443137, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="3_overlay_panel"]
+content_margin_left = 18.0
+content_margin_top = 14.0
+content_margin_right = 18.0
+content_margin_bottom = 14.0
 bg_color = Color(0.109804, 0.117647, 0.176471, 0.95)
-corner_radius_top_left = 18
-corner_radius_top_right = 18
-corner_radius_bottom_right = 18
-corner_radius_bottom_left = 18
 border_width_left = 3
 border_width_top = 3
 border_width_right = 3
 border_width_bottom = 3
 border_color = Color(0.94902, 0.823529, 0.443137, 1)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
 
-[node name="GameHUD" type="CanvasLayer"]
+[node name="GameHUD" type="CanvasLayer" unique_id=1294775168]
 script = ExtResource("1_script")
 
-[node name="TimeMargin" type="MarginContainer" parent="."]
+[node name="TimeMargin" type="MarginContainer" parent="." unique_id=325182618]
 offset_left = 14.0
 offset_top = 12.0
 offset_right = 178.0
 offset_bottom = 66.0
 
-[node name="TimePanel" type="PanelContainer" parent="TimeMargin"]
-layout_mode = 2
+[node name="TimePanel" type="PanelContainer" parent="TimeMargin" unique_id=484172861]
 custom_minimum_size = Vector2(164, 54)
+layout_mode = 2
 theme_override_styles/panel = SubResource("time_panel")
 
-[node name="TimeContent" type="VBoxContainer" parent="TimeMargin/TimePanel"]
+[node name="TimeContent" type="VBoxContainer" parent="TimeMargin/TimePanel" unique_id=1925597904]
 layout_mode = 2
 theme_override_constants/separation = 1
 alignment = 1
 
-[node name="TimeHeader" type="Label" parent="TimeMargin/TimePanel/TimeContent"]
+[node name="TimeHeader" type="Label" parent="TimeMargin/TimePanel/TimeContent" unique_id=1204294842]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.94902, 0.823529, 0.443137, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
@@ -76,7 +80,7 @@ theme_override_font_sizes/font_size = 8
 text = "TIME LEFT"
 horizontal_alignment = 1
 
-[node name="TimeLabel" type="Label" parent="TimeMargin/TimePanel/TimeContent"]
+[node name="TimeLabel" type="Label" parent="TimeMargin/TimePanel/TimeContent" unique_id=939178593]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.960784, 0.937255, 0.815686, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
@@ -86,23 +90,23 @@ theme_override_font_sizes/font_size = 15
 text = "60:00"
 horizontal_alignment = 1
 
-[node name="QuestGuide" type="PanelContainer" parent="."]
+[node name="QuestGuide" type="PanelContainer" parent="." unique_id=1992884571]
 offset_left = 377.0
 offset_top = 12.0
 offset_right = 837.0
 offset_bottom = 75.0
 theme_override_styles/panel = SubResource("quest_guide")
 
-[node name="QuestContent" type="VBoxContainer" parent="QuestGuide"]
+[node name="QuestContent" type="VBoxContainer" parent="QuestGuide" unique_id=559639672]
 layout_mode = 2
 theme_override_constants/separation = 3
 
-[node name="HeadingRow" type="HBoxContainer" parent="QuestGuide/QuestContent"]
+[node name="HeadingRow" type="HBoxContainer" parent="QuestGuide/QuestContent" unique_id=661250939]
 layout_mode = 2
 theme_override_constants/separation = 6
 alignment = 1
 
-[node name="Heading" type="Label" parent="QuestGuide/QuestContent/HeadingRow"]
+[node name="Heading" type="Label" parent="QuestGuide/QuestContent/HeadingRow" unique_id=1556863814]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.94902, 0.823529, 0.443137, 1)
@@ -113,57 +117,63 @@ theme_override_font_sizes/font_size = 8
 text = "CURRENT QUEST"
 horizontal_alignment = 1
 
-[node name="QuestDivider" type="ColorRect" parent="QuestGuide/QuestContent"]
+[node name="QuestDivider" type="ColorRect" parent="QuestGuide/QuestContent" unique_id=1287078602]
 custom_minimum_size = Vector2(0, 1)
 layout_mode = 2
 color = Color(0.94902, 0.823529, 0.443137, 0.48)
 
-[node name="QuestLabel" type="Label" parent="QuestGuide/QuestContent"]
+[node name="QuestLabel" type="Label" parent="QuestGuide/QuestContent" unique_id=701366670]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.858824, 0.878431, 0.956863, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 2
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 9
-autowrap_mode = 3
 horizontal_alignment = 1
+autowrap_mode = 3
 
-[node name="GameOverOverlay" type="Control" parent="."]
-visible = false
+[node name="GameOverOverlay" type="Control" parent="." unique_id=320204182]
+layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 1
+mouse_filter = 0
+z_index = 100
 
-[node name="ColorRect" type="ColorRect" parent="GameOverOverlay"]
+[node name="ColorRect" type="ColorRect" parent="GameOverOverlay" unique_id=30184798]
+layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
 grow_horizontal = 2
 grow_vertical = 2
 color = Color(0, 0, 0, 0.65)
 
-[node name="PanelContainer" type="PanelContainer" parent="GameOverOverlay"]
-anchors_preset = 8
+[node name="PanelContainer" type="PanelContainer" parent="GameOverOverlay" unique_id=1682215901]
+layout_mode = 0
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -190.0
-offset_top = -104.0
-offset_right = 190.0
-offset_bottom = 104.0
+offset_left = -170.0
+offset_top = -85.0
+offset_right = 170.0
+offset_bottom = 85.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("3_overlay_panel")
 
-[node name="VBoxContainer" type="VBoxContainer" parent="GameOverOverlay/PanelContainer"]
+[node name="VBoxContainer" type="VBoxContainer" parent="GameOverOverlay/PanelContainer" unique_id=360453790]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
-[node name="Label" type="Label" parent="GameOverOverlay/PanelContainer/VBoxContainer"]
+[node name="Label" type="Label" parent="GameOverOverlay/PanelContainer/VBoxContainer" unique_id=589757513]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.94902, 0.823529, 0.443137, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
@@ -173,7 +183,7 @@ theme_override_font_sizes/font_size = 20
 text = "GAME OVER"
 horizontal_alignment = 1
 
-[node name="Description" type="Label" parent="GameOverOverlay/PanelContainer/VBoxContainer"]
+[node name="Description" type="Label" parent="GameOverOverlay/PanelContainer/VBoxContainer" unique_id=305164294]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.858824, 0.878431, 0.956863, 1)
 theme_override_fonts/font = ExtResource("2_font")
@@ -181,7 +191,16 @@ theme_override_font_sizes/font_size = 10
 text = "You ran out of lives."
 horizontal_alignment = 1
 
-[node name="ReturnButton" type="Button" parent="GameOverOverlay/PanelContainer/VBoxContainer"]
+[node name="ContentSpacer" type="Control" parent="GameOverOverlay/PanelContainer/VBoxContainer" unique_id=915372801]
+custom_minimum_size = Vector2(0, 10)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+layout_mode = 2
+mouse_filter = 2
+
+[node name="ReturnButton" type="Button" parent="GameOverOverlay/PanelContainer/VBoxContainer" unique_id=83690635]
+custom_minimum_size = Vector2(280, 48)
+size_flags_horizontal = 4
 layout_mode = 2
 theme_override_colors/font_color = Color(0.94902, 0.823529, 0.443137, 1)
 theme_override_colors/font_pressed_color = Color(1, 0.941176, 0.733333, 1)
@@ -190,3 +209,4 @@ theme_override_constants/outline_size = 4
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 12
 text = "RETURN TO MAIN MENU"
+alignment = 1

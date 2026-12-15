@@ -34,6 +34,7 @@ RemoteSync="*res://scripts/remote_sync.gd"
 window/size/viewport_width=1215
 window/size/viewport_height=545
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 window/main_scene="uid://b7nrqn7vff7db"
 
 [physics]

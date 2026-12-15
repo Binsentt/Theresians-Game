@@ -803,8 +803,8 @@ size_flags_horizontal = 3
 [node name="TextLabel" type="Label" parent="CanvasLayer/Panel" unique_id=405635820]
 layout_mode = 1
 anchors_preset = -1
-anchor_left = 0.363
-anchor_right = 0.906
+anchor_left = 0.62
+anchor_right = 0.97
 anchor_bottom = 0.88900006
 offset_left = -0.5930176
 offset_top = 15.0
@@ -817,9 +817,10 @@ autowrap_mode = 2
 [node name="NPCImage" type="TextureRect" parent="CanvasLayer/Panel" unique_id=846274404]
 layout_mode = 1
 anchors_preset = -1
-anchor_right = 0.116000004
+anchor_left = 0.20
+anchor_right = 0.20
 anchor_bottom = 1.0
-offset_right = -135.10237
+offset_right = 5.37363
 offset_bottom = -86.93186
 scale = Vector2(26.053186, 3.8579047)
 texture = ExtResource("25_afkj8")
@@ -828,12 +829,12 @@ expand_mode = 5
 [node name="Image" type="TextureRect" parent="CanvasLayer/Panel" unique_id=1084214151]
 layout_mode = 1
 anchors_preset = -1
-anchor_left = 0.15100001
-anchor_right = 0.33600003
+anchor_left = 0.38
+anchor_right = 0.38
 anchor_bottom = 1.0090001
-offset_left = 0.13899231
+offset_left = 0.0
 offset_top = 2.9999998
-offset_right = -215.29825
+offset_right = 8.59778
 offset_bottom = -85.24408
 scale = Vector2(26.053186, 3.8579047)
 expand_mode = 5
@@ -851,5 +852,9 @@ offset_bottom = -2.0
 grow_horizontal = 2
 grow_vertical = 2
 text = "Next"
+visible = false
+disabled = true
+mouse_filter = 2
+focus_mode = 0
 
 [connection signal="pressed" from="CanvasLayer/Panel/Button" to="NPCTeacher" method="_on_button_pressed"]

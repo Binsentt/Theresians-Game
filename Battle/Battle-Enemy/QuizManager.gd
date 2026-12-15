@@ -36,6 +36,7 @@ var _network_retry_available := false
 var _network_retry_in_progress := false
 var _current_question_presented_at := ""
 var _current_question_presented_unix := -1.0
+var _current_question_experience_event_id := ""
 var _music_return_scene_path := ""
 
 func _ready():
@@ -176,6 +177,10 @@ func _set_presented_question(question: Dictionary) -> void:
 	_current_question_data = question.duplicate(true)
 	_current_question_presented_unix = Time.get_unix_time_from_system()
 	_current_question_presented_at = Time.get_datetime_string_from_system(true) + "Z"
+	_current_question_experience_event_id = ""
+	var game_state := get_node_or_null("/root/GameState")
+	if game_state != null and game_state.has_method("next_experience_answer_event_id"):
+		_current_question_experience_event_id = String(game_state.call("next_experience_answer_event_id"))
 
 
 func _record_question_attempt(question: Dictionary, is_correct: bool) -> void:
@@ -192,6 +197,8 @@ func _record_question_attempt(question: Dictionary, is_correct: bool) -> void:
 			game_state.difficulty_level = question_difficulty
 		if game_state.has_method("record_question_attempt"):
 			game_state.call("record_question_attempt", question.duplicate(true), is_correct)
+		if game_state.has_method("record_quiz_answer_experience"):
+			game_state.call("record_quiz_answer_experience", is_correct, _current_question_experience_event_id)
 
 	var remote_sync := get_node_or_null("/root/RemoteSync")
 	if remote_sync != null and remote_sync.has_method("record_question_attempt"):

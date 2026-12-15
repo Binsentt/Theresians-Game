@@ -8,19 +8,21 @@ var triggered = false
 var step = 0
 var _tutorial_activity_completed = false
 
-@onready var panel = get_tree().get_first_node_in_group("dialogue_ui")
+@onready var panel: Control = get_parent().get_node_or_null("CanvasLayer/Panel") as Control
 @onready var label = panel.get_node("TextLabel")
 @onready var image = panel.get_node("Image")
 @onready var audio = $AudioStreamPlayer2D
 
 func _ready():
 	panel.visible = false
-	# E/Space are handled by the shared Interact action, not a second focused
-	# Button activation on key release. Mouse/touch Next remains unchanged.
-	panel.get_node("Button").focus_mode = Control.FOCUS_NONE
+	var next_button := panel.get_node_or_null("Button") as Button
+	if next_button != null:
+		next_button.visible = false
+		next_button.disabled = true
+		next_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		next_button.focus_mode = Control.FOCUS_NONE
 	if not GameState.is_tutorial_active():
 		hide_npc()
-
 func _physics_process(delta):
 	if timer < move_time:
 		velocity = Vector2.UP * speed

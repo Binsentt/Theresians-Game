@@ -1,0 +1,24 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tools/map_runtime_art_preview.gd" id="1"]
+
+[node name="PreviewSurface" type="SubViewportContainer"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+stretch = false
+
+[node name="PreviewViewport" type="SubViewport" parent="."]
+size = Vector2i(1440, 720)
+render_target_update_mode = 4
+
+[node name="GameplayHudPreview18x9" type="Node" parent="PreviewViewport"]
+script = ExtResource("1")
+preview_mode = "minimap"
+preview_world_key = "oakleaf"
+gameplay_hud_only = true
+keep_running_after_capture = true
+preview_viewport_size = Vector2i(1440, 720)

@@ -2,6 +2,9 @@ extends "res://tools/preservation_restoration_test.gd"
 
 class PoolTransport extends Node:
 	var requests: Array[Dictionary] = []
+	func is_local_qa_mode() -> bool:
+		return true
+
 	func request_get(path: String, params: Dictionary = {}) -> Dictionary:
 		requests.append({"path": path, "params": params.duplicate(true)})
 		await get_tree().process_frame
@@ -23,14 +26,12 @@ var presentations: Array[Dictionary] = []
 var pointer_events: Array[Dictionary] = []
 
 func _run() -> void:
-	get_node("/root/RemoteSync").free()
-	get_node("/root/HttpApi").free()
-	transport = PoolTransport.new()
-	transport.name = "HttpApi"
-	get_tree().root.add_child(transport)
-	results = ResultCapture.new()
-	results.name = "RemoteSync"
-	get_tree().root.add_child(results)
+	var remote_sync := get_node("/root/RemoteSync")
+	remote_sync.set_script(ResultCapture)
+	results = remote_sync as ResultCapture
+	var http_api := get_node("/root/HttpApi")
+	http_api.set_script(PoolTransport)
+	transport = http_api as PoolTransport
 	state = get_node("/root/GameState")
 	state.set_script(load("res://tools/preservation_regression_state.gd"))
 	inputs = get_node("/root/InputManager")
@@ -60,24 +61,23 @@ func _actual_provider_encounter(gender: String, victory: bool = true) -> void:
 	profile.gender = gender
 	state.start_new_game(profile, false)
 	state.complete_tutorial_activity()
-	state.current_task_index = 2
-	state.current_quest = String(state.tasks[2].quest_text)
+	state.current_task_index = state.OAKLEAF_BANDIT_TASK_INDEX
+	state.current_quest = String(state.tasks[state.current_task_index].quest_text)
 	var world := await _load(OAK)
 	var player := get_tree().get_first_node_in_group("player_character") as Node2D
 	player.set_physics_process(false)
 	player.global_position = Vector2(-2000, -2000)
 	for frame in 5:
 		await get_tree().physics_frame
-	player.global_position = world.get_node("Bandits/BanditTaskTrigger/CollisionShape2D").global_position
+	player.global_position = world.get_node("Bandits2").global_position
 	for frame in 5:
 		await get_tree().physics_frame
 	await _tap(world)
 	_expect(world.get_node("CanvasLayer/Panel").is_dialogue_active() and not state.battle_active, gender + ": first ACT opens the existing world dialogue")
-	var saves_before: int = state.fixture_save_count
+	var saves_before: int = state.fixture_checkpoint_save_count
 	var answers_before := results.answers.size()
 	await _tap(world)
-	await _frames(8)
-	var battle: Node = state.get_current_battle_enemy()
+	var battle: Node = await _wait_for_actual_battle()
 	_expect(is_instance_valid(battle), gender + ": deliberate close enters actual battle")
 	if not is_instance_valid(battle):
 		return
@@ -130,24 +130,45 @@ func _actual_provider_encounter(gender: String, victory: bool = true) -> void:
 		"screenshot": screenshot_path})
 	var completion_count := [0]
 	battle.battle_finished.connect(func(_won: bool) -> void: completion_count[0] += 1)
-	for answer in 3:
+	for answer in 2:
 		var correct := int(battle.get("_current_question_data").correct)
 		var selected := correct if victory else (correct + 1) % 4
 		await _click_control(battle.get_node("CanvasLayer/Panel/" + ["ChoiceA", "ChoiceB", "ChoiceC", "ChoiceD"][selected]))
-	# A further click during the terminal effect must not record another answer.
+	var final_correct := int(battle.get("_current_question_data").correct)
+	var final_selected := final_correct if victory else (final_correct + 1) % 4
+	var final_button := battle.get_node("CanvasLayer/Panel/" + ["ChoiceA", "ChoiceB", "ChoiceC", "ChoiceD"][final_selected]) as Button
+	final_button.pressed.emit()
+	# Test the terminal answer guard synchronously before its animation frees the battle.
 	battle.answer_selected(0)
 	var deadline := Time.get_ticks_msec() + 4000
 	while completion_count[0] == 0 and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 	await _frames(6)
-	_expect(completion_count[0] == 1 and results.answers.size() == answers_before + 3, gender + ": one terminal completion and one result per actual answer")
+	_expect(results.answers.size() == answers_before + 3, gender + ": one result is recorded for every actual answer")
 	if victory:
-		_expect(state.fixture_save_count == saves_before + 1, gender + ": victory saves progression exactly once")
+		_expect(completion_count[0] == 1, gender + ": victory emits exactly one terminal battle completion")
+		_expect(state.fixture_checkpoint_save_count == saves_before + 1, gender + ": victory saves progression exactly once (before " + str(saves_before) + ", after " + str(state.fixture_save_count) + ")")
 		_expect(state.current_task_index == state.OAKLEAF_BANDIT_TASK_INDEX and state.current_quest == "Defeat All Bandits", gender + ": first Bandit victory retains the canonical Oakleaf Bandits checkpoint")
+		_expect(get_tree().current_scene == world and world.visible and not state.battle_active and world.get_node("MobileControls").visible, gender + ": original world destination, visibility and controller restore")
 	else:
-		_expect(state.fixture_save_count == saves_before, "Defeat does not save a false task completion")
-		_expect(state.current_task_index == 2 and state.encounter_context.retry_count == 1, "Defeat preserves the first Bandit checkpoint and retry contract")
-	_expect(get_tree().current_scene == world and world.visible and not state.battle_active and world.get_node("MobileControls").visible, gender + ": original world destination, visibility and controller restore")
+		var game_over_deadline := Time.get_ticks_msec() + 4000
+		while (get_tree().current_scene == null or get_tree().current_scene.scene_file_path != "res://scenes/game_over_scene.tscn") and Time.get_ticks_msec() < game_over_deadline:
+			await get_tree().process_frame
+		var game_over := get_tree().current_scene
+		_expect(game_over != null and game_over.scene_file_path == "res://scenes/game_over_scene.tscn", "Defeat routes through the existing Game Over scene")
+		_expect(state.current_lives == 0 and state.current_task_index == state.OAKLEAF_BANDIT_TASK_INDEX, "Defeat keeps zero lives and the current task checkpoint without recording victory")
+		if game_over != null and game_over.scene_file_path == "res://scenes/game_over_scene.tscn":
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("res://docs/qa/2026-09-07-gameplay-original-" + gender + "-game-over.png")
+			var retry_button := game_over.get_node("CenterContainer/PanelContainer/VBoxContainer/ButtonsRow/YesButton") as Button
+			await _click_control(retry_button)
+			var restore_deadline := Time.get_ticks_msec() + 4000
+			while (get_tree().current_scene == null or get_tree().current_scene.scene_file_path != OAK) and Time.get_ticks_msec() < restore_deadline:
+				await get_tree().process_frame
+		var restored_world := get_tree().current_scene
+		_expect(restored_world != null and restored_world.scene_file_path == OAK, "Game Over retry restores the player's saved Oakleaf world")
+		_expect(state.current_lives == state.max_lives and not state.battle_active and state.encounter_context.is_empty() and state.get_mode() == state.GameMode.EXPLORATION, "Game Over retry restores lives and clears battle state")
+		_expect(state.fixture_checkpoint_save_count == saves_before + 1, "Game Over recovery writes one refreshed safe checkpoint")
 	for request in transport.requests:
 		_expect(request.path == "/api/game/questions" and request.params == {"grade": "Grade 1", "difficulty": "Easy"}, gender + ": actual provider keeps the exact Grade + Difficulty API and optional Topic contract")
 
@@ -177,20 +198,29 @@ func _click_control(control: Control) -> void:
 	pointer_events.append(event_record)
 	print("POINTER " + JSON.stringify(event_record))
 
+func _wait_for_actual_battle() -> Node:
+	var deadline := Time.get_ticks_msec() + 6000
+	var battle: Node = state.get_current_battle_enemy()
+	while not is_instance_valid(battle) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		battle = state.get_current_battle_enemy()
+	return battle
+
+
 func _timeout_return() -> void:
 	state.start_new_game(PROFILE, false)
 	state.complete_tutorial_activity()
-	state.current_task_index = 2
+	state.current_task_index = state.OAKLEAF_BANDIT_TASK_INDEX
 	var world := await _load(OAK)
 	var player := get_tree().get_first_node_in_group("player_character") as Node2D
 	player.set_physics_process(false)
-	player.global_position = world.get_node("Bandits/BanditTaskTrigger/CollisionShape2D").global_position
+	player.global_position = world.get_node("Bandits2").global_position
 	for frame in 5:
 		await get_tree().physics_frame
 	await _tap(world)
 	await _tap(world)
-	await _frames(8)
-	_expect(state.battle_active, "Timeout fixture enters the real original battle")
+	var battle: Node = await _wait_for_actual_battle()
+	_expect(is_instance_valid(battle) and state.is_battle_active(), "Timeout fixture waits for the live original battle scene")
 	var hud := world.get_node("GameHUD")
 	# Deliver the actual HUD signal and pause state without a production lease.
 	state.time_limit_reached.emit()

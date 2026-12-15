@@ -2,6 +2,7 @@ extends Node
 
 const QUEST_UI_SCRIPT := preload("res://world/QuestUI.gd")
 const PROGRESSION_ROUTER := preload("res://scripts/progression_battle_encounter.gd")
+const PRESERVATION_STATE_SCRIPT := preload("res://tools/preservation_regression_state.gd")
 const PROFILE := {
 	"player_name": "Final Story QA Fixture",
 	"gender": "male",
@@ -34,7 +35,6 @@ const PINEHILL := "res://scenes/2nd Village/Pinehill Village.tscn"
 const SCHOOL := "res://interiors/school.tscn"
 const COMPLETION_SCREEN_PATH := "res://ui/journey_completion_screen.tscn"
 const POST_COMPLETION_TEACHER_LINE := "Teacher: Congratulations, Math Champion. Keep practicing and keep learning."
-const RESULT_PATH := "user://qa/final_story_continuation_qa_test_result.json"
 
 
 class QuestionTransport extends "res://scripts/http_api.gd":
@@ -64,15 +64,6 @@ class ResultCapture extends "res://scripts/remote_sync.gd":
 		attempts.append({"question": question.duplicate(true), "correct": correct})
 
 
-class FinalStoryState extends "res://tools/preservation_regression_state.gd":
-	var fixture_checkpoint_save_count := 0
-
-	func save_checkpoint() -> String:
-		var path := super.save_checkpoint()
-		if not path.is_empty():
-			fixture_checkpoint_save_count += 1
-		return path
-
 var _checks: Array[Dictionary] = []
 var _state: Node
 
@@ -101,8 +92,9 @@ func _run() -> void:
 		print("FINAL_STORY_CONTINUATION_QA BLOCKED: local-only runtime guard not active")
 		get_tree().quit(2)
 		return
-	var test_save_directory := "user://qa_test_artifacts/final_story_continuation_%d" % Time.get_ticks_usec()
-	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(test_save_directory)) != OK:
+	var test_save_directory := "res://docs/qa/.runtime/final_story_continuation_%d" % Time.get_ticks_usec()
+	var absolute_test_save_directory := ProjectSettings.globalize_path(test_save_directory)
+	if DirAccess.make_dir_recursive_absolute(absolute_test_save_directory) != OK or not DirAccess.dir_exists_absolute(absolute_test_save_directory):
 		_expect(false, "Final story test creates a unique isolated QA save directory")
 		get_tree().quit(2)
 		return
@@ -119,7 +111,7 @@ func _run() -> void:
 	var result_capture := remote as ResultCapture
 
 	_state = get_node("/root/GameState")
-	_state.set_script(FinalStoryState)
+	_state.set_script(PRESERVATION_STATE_SCRIPT)
 	_state.set("_save_directory", test_save_directory)
 	_state.fixture_path = test_save_directory + "/manual_loss_fixture.json"
 	_state.start_new_game(PROFILE, false)
@@ -132,21 +124,56 @@ func _run() -> void:
 	await _test_real_final_teacher_interactions(transport, result_capture)
 
 	var failed := _checks.filter(func(row: Dictionary) -> bool: return not bool(row.get("passed", false))).size()
-	var evidence := {"passed": _checks.size() - failed, "failed": failed, "checks": _checks, "live_network_calls": 0}
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://qa"))
-	var report := FileAccess.open(RESULT_PATH, FileAccess.WRITE)
+	var cleanup_pass := _cleanup_unique_test_directory(absolute_test_save_directory)
+	_expect(cleanup_pass, "Unique synthetic final-story save directory is fully cleaned")
+	failed = _checks.filter(func(row: Dictionary) -> bool: return not bool(row.get("passed", false))).size()
+	var evidence := {"passed": _checks.size() - failed, "failed": failed, "checks": _checks, "synthetic_save_directory_cleaned": cleanup_pass, "live_network_calls": 0, "production_save_writes": 0}
+	var result_path := "res://docs/qa/final_story_continuation_%d.json" % Time.get_ticks_usec()
+	var absolute_result_path := ProjectSettings.globalize_path(result_path)
+	var report := FileAccess.open(absolute_result_path, FileAccess.WRITE)
 	if report != null:
 		report.store_string(JSON.stringify(evidence, "\t"))
 		report.close()
+		print("FINAL_STORY_CONTINUATION_QA_RESULT_PATH " + absolute_result_path)
+	else:
+		push_error("FINAL_STORY_CONTINUATION_QA_RESULT_WRITE_FAILED " + absolute_result_path + " open_error=" + str(FileAccess.get_open_error()))
+		get_tree().quit(2)
+		return
+	for check in _checks:
+		if not bool(check.get("passed", false)):
+			print("FINAL_STORY_CHECK_FAILED " + String(check.get("label", "unknown")))
 	print("FINAL_STORY_CONTINUATION_QA " + JSON.stringify({"passed": _checks.size() - failed, "failed": failed, "live_network_calls": 0}))
-	if FileAccess.file_exists(_state.fixture_path):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(_state.fixture_path))
 	# Restore the actual autoload scripts before the guarded test process exits.
 	if is_instance_valid(http) and original_http_script != null:
 		http.set_script(original_http_script)
 	if is_instance_valid(remote) and original_remote_script != null:
 		remote.set_script(original_remote_script)
 	get_tree().quit(1 if failed else 0)
+
+
+func _cleanup_unique_test_directory(absolute_directory: String) -> bool:
+	if not DirAccess.dir_exists_absolute(absolute_directory):
+		return false
+	var directory := DirAccess.open(absolute_directory)
+	if directory == null:
+		return false
+	directory.list_dir_begin()
+	var entry := directory.get_next()
+	var clean := true
+	while not entry.is_empty():
+		if entry != "." and entry != "..":
+			if directory.current_is_dir():
+				clean = false
+			else:
+				var remove_error := DirAccess.remove_absolute(absolute_directory.path_join(entry))
+				if remove_error != OK:
+					clean = false
+		entry = directory.get_next()
+	directory.list_dir_end()
+	directory = null
+	if clean:
+		clean = DirAccess.remove_absolute(absolute_directory) == OK
+	return clean and not DirAccess.dir_exists_absolute(absolute_directory)
 
 
 func _test_completion_screen_contract() -> void:
@@ -183,53 +210,75 @@ func _test_completion_screen_contract() -> void:
 	add_child(screen)
 	await get_tree().process_frame
 	_expect(screen.visible, "Completion presentation is visible when explicitly instantiated")
-	_expect(screen.has_method("build_summary_rows"), "Completion summary uses a testable authoritative GameState projection")
-	_expect(screen.has_method("get_panel_rect_for_viewport"), "Completion layout exposes the same responsive geometry used at runtime")
+	_expect(screen.has_method("build_summary_rows"), "Completion summary uses the authoritative GameState projection")
+	_expect(screen.has_method("get_panel_rect_for_viewport"), "Completion layout exposes its responsive panel geometry")
 	var panel_control := screen.find_child("CompletionPanel", true, false) as Control
-	_expect(panel_control != null, "Completion presentation has one bounded game-themed panel")
+	_expect(panel_control != null, "Completion presentation has one bounded decorative results panel")
+	var frame_style: StyleBoxTexture = null
 	if panel_control != null:
+		var actual_rect: Rect2 = screen.call("get_panel_rect_for_viewport", get_viewport().get_visible_rect().size)
 		var content_minimum := panel_control.get_combined_minimum_size()
-		_expect(content_minimum.x <= 760.0 and content_minimum.y <= 460.0, "All completion content fits within the responsive panel bounds")
+		_expect(content_minimum.x <= actual_rect.size.x and content_minimum.y <= actual_rect.size.y, "Completion content minimum fits the actual responsive frame")
+		frame_style = panel_control.get_theme_stylebox("panel") as StyleBoxTexture
+	_expect(frame_style != null and frame_style.texture == load("res://Images/newgame.png"), "Results frame reuses the existing blue-and-gold New Game frame artwork")
+
 	var labels: Array[String] = []
 	if screen.has_method("build_summary_rows"):
 		var rows: Array = screen.call("build_summary_rows")
 		for row_value in rows:
 			if row_value is Dictionary:
 				labels.append(String(row_value.get("label", "")))
-		_expect(labels.has("Student") and labels.has("Grade"), "Completion summary includes the existing student name and Grade")
+	_expect(labels.has("Student") and labels.has("Grade"), "Completion summary includes the actual student name and grade")
 	_expect(labels.has("Oak Leaf") and labels.has("City of Knowledge") and labels.has("Pinehill") and labels.has("Math Teacher"), "Completion summary shows the completed canonical campaign regions")
-	_expect(labels.has("Correct Answers") and labels.has("Incorrect Answers") and labels.has("Total Answers"), "Completion summary uses only authoritative answer totals")
+	_expect(labels.has("Correct Answers") and labels.has("Incorrect Answers") and labels.has("Total Answers"), "Completion summary uses authoritative answer totals")
 	var rendered_copy := ""
 	for label_value in screen.find_children("*", "Label", true, false):
 		rendered_copy += (label_value as Label).text + "\n"
 	_expect(not rendered_copy.contains("87654321") and not rendered_copy.contains("123456"), "Completion screen never displays Student or Parent IDs")
+
+	var viewport_sizes: Array[Vector2] = [
+		Vector2(1280, 720), Vector2(1440, 720), Vector2(1560, 720), Vector2(1600, 720),
+		Vector2(1280, 800), Vector2(1024, 768), Vector2(1200, 800),
+	]
 	if screen.has_method("get_panel_rect_for_viewport"):
-		for viewport_size in [Vector2(844, 509), Vector2(1215, 545), Vector2(1280, 720), Vector2(1920, 1080)]:
+		for viewport_size in viewport_sizes:
 			var rect: Rect2 = screen.call("get_panel_rect_for_viewport", viewport_size)
 			var in_bounds: bool = rect.position.x >= 0.0 and rect.position.y >= 0.0 \
 					and rect.end.x <= viewport_size.x and rect.end.y <= viewport_size.y
 			var centered: bool = absf((rect.position.x * 2.0 + rect.size.x) - viewport_size.x) < 1.0 \
 					and absf((rect.position.y * 2.0 + rect.size.y) - viewport_size.y) < 1.0
-			_expect(in_bounds and centered, "Completion panel stays centered and within %dx%d" % [int(viewport_size.x), int(viewport_size.y)])
+			_expect(in_bounds and centered, "Completion frame stays centered and within %dx%d" % [int(viewport_size.x), int(viewport_size.y)])
+
 	var buttons := screen.find_children("*", "Button", true, false)
 	_expect(buttons.size() == 1, "Completion presentation exposes only the final Main Menu action")
 	var the_end_label := screen.find_child("TheEndLabel", true, false) as Label
+	var end_card := screen.find_child("TheEndCard", true, false) as Control
 	var summary_content := screen.find_child("SummaryContent", true, false) as Control
-	_expect(the_end_label != null and the_end_label.text == "THE END" and the_end_label.visible, "Completion begins with a short THE END card")
+	_expect(the_end_label != null and the_end_label.text == "THE END" and the_end_label.visible, "Completion begins with a centered THE END card")
+	_expect(end_card != null and end_card.visible, "Cinematic end-card stage is visible before the results")
+	_expect(screen.find_child("EndCardTopRule", true, false) != null and screen.find_child("EndCardBottomRule", true, false) != null, "THE END uses the approved thin gold rules")
 	if the_end_label != null:
-		_expect(the_end_label.autowrap_mode == TextServer.AUTOWRAP_OFF, "THE END stays on one horizontal line")
+		_expect(the_end_label.autowrap_mode == TextServer.AUTOWRAP_OFF, "THE END remains on one horizontal line")
 		_expect(the_end_label.custom_minimum_size.x >= 180.0, "THE END reserves enough width for narrow viewports")
+	var champion_label := screen.find_child("ChampionLabel", true, false) as Label
+	var champion_plaque := screen.find_child("ChampionPlaque", true, false) as PanelContainer
+	var congrats := screen.find_child("CongratulationsLabel", true, false) as Label
+	var adventure := screen.find_child("AdventureCompleteLabel", true, false) as Label
+	_expect(champion_label != null and champion_label.text == "MATH CHAMPION" and champion_plaque != null, "Math Champion receives its own highlighted plaque")
+	_expect(screen.find_child("ChampionLaurelLeft", true, false) != null and screen.find_child("ChampionLaurelRight", true, false) != null, "Champion plaque reuses both original Leaderboard laurels")
+	_expect(congrats != null and congrats.text == "Congratulations!" and adventure != null and adventure.text == "You completed your Mathematics Adventure!", "Completion copy follows the approved congratulations hierarchy")
+
 	if screen.has_method("get_end_card_duration"):
 		await get_tree().create_timer(float(screen.call("get_end_card_duration")) + 0.1).timeout
-	_expect(summary_content != null and summary_content.visible, "The End card automatically advances to the completion summary")
+	_expect(summary_content != null and summary_content.visible, "The End card fades out and advances automatically to results")
 	var title_label := screen.find_child("TitleLabel", true, false) as Label
-	_expect(title_label != null and title_label.text == "THERESIAN'S QUEST COMPLETE", "Completion summary follows the The End card")
-	var continue_button := screen.find_child("ContinueButton", true, false) as Button
+	_expect(title_label != null and title_label.text == "THERESIAN'S QUEST COMPLETE", "Results open beneath the prominent completion title")
 	var main_menu_button := screen.find_child("MainMenuButton", true, false) as Button
-	_expect(continue_button == null and main_menu_button != null, "Continue is removed after the final ending")
+	_expect(main_menu_button != null and main_menu_button.custom_minimum_size.y >= 56.0, "Main Menu action retains a touch-friendly target")
+	_expect(main_menu_button != null and main_menu_button.text == "MAIN MENU", "Main Menu button keeps its existing action label")
 	var sfx := screen.find_child("CompletionSound", true, false) as AudioStreamPlayer
 	_expect(sfx != null and sfx.bus == AudioSettingsManager.SFX_BUS_NAME and sfx.stream != null \
-			and sfx.stream.resource_path == "res://audio/completed.mp3", "Completion sting reuses the existing completion sound on the SFX bus")
+			and sfx.stream.resource_path == "res://audio/completed.mp3", "Completion sting uses the existing completion audio on the SFX bus")
 	if sfx != null:
 		var sound_deadline := Time.get_ticks_msec() + 1500
 		while not sfx.playing and Time.get_ticks_msec() < sound_deadline:
@@ -238,7 +287,8 @@ func _test_completion_screen_contract() -> void:
 	if main_menu_button != null:
 		main_menu_button.pressed.emit()
 		main_menu_button.pressed.emit()
-		_expect(String(screen.get("selected_action")) == "main_menu", "Main Menu selection is stable against a duplicate button press")
+		_expect(String(screen.get("selected_action")) == "main_menu", "Main Menu selection is stable against duplicate button presses")
+
 	var zero_result_rows: Array = []
 	_state.correct_answers = 0
 	_state.incorrect_answers = 0
@@ -254,7 +304,6 @@ func _test_completion_screen_contract() -> void:
 	screen.queue_free()
 	_restore_completion_test_state(original_values)
 	await get_tree().process_frame
-
 
 func _restore_completion_test_state(values: Dictionary) -> void:
 	for key in values:

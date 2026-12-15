@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 
 signal lives_changed(current_lives: int, max_lives: int)
 signal quest_changed(current_quest: String)
@@ -15,6 +15,7 @@ signal canonical_activity_boundary(event: Dictionary)
 signal progression_session_reset(source: String)
 signal time_limit_reached
 signal playtime_warning(remaining_minutes: int)
+signal experience_changed(state: Dictionary)
 
 enum GameMode { EXPLORATION, DIALOGUE, CUTSCENE, BATTLE, MENU }
 
@@ -39,6 +40,11 @@ const QUEST_GRAPH_VERSION := "oakleaf-city-pinehill-v1"
 const START_SCENE_PATH := "res://interiors/player_house.tscn"
 const DEFAULT_QUEST := "No active quest"
 const TUTORIAL_QUEST := "Tutorial"
+const EXPERIENCE_REWARD_CORRECT_ANSWER := 10
+const EXPERIENCE_REWARD_BANDIT := 25
+const EXPERIENCE_REWARD_QUEST := 100
+const EXPERIENCE_REWARD_ACHIEVEMENT := 50
+const EXPERIENCE_REWARD_HISTORY_LIMIT := 512
 const SAVE_DIRECTORY := "user://saves"
 const LOCAL_QA_SAVE_DIRECTORY := "user://qa_local_saves"
 const DEVICE_INSTALLATION_ID_PATH := "user://device_installation_id.txt"
@@ -131,6 +137,8 @@ var gender := "male"
 var grade_level := ""
 var student_id := ""
 var parent_id := ""
+var _verified_player_session_student_id := ""
+var _verified_player_session_parent_id := ""
 var device_installation_id := ""
 var _save_directory := SAVE_DIRECTORY
 var _terms_session_accepted := false
@@ -181,6 +189,10 @@ var progress_percentage: int = 0
 var lesson_progress: int = 0
 var total_quests_completed: int = 0
 var total_play_time: int = 0
+var player_level: int = 1
+var experience_points: int = 0
+var experience_answer_sequence: int = 0
+var experience_reward_event_ids: Array[String] = []
 var _total_play_time_fraction: float = 0.0
 var difficulty_level: String = "Unknown"
 
@@ -402,6 +414,7 @@ func reset():
 	score = 0
 	player_won = false
 	enemy_hp = 100
+	_reset_experience_progress()
 
 
 func complete_task() -> void:
@@ -485,6 +498,7 @@ func _record_oakleaf_encounter_victory(encounter_id: String, persist: bool) -> D
 		if not can_start_oakleaf_encounter(normalized_id):
 			return {"changed": false, "action": "blocked", "encounter_id": normalized_id}
 		oakleaf_defeated_bandits[normalized_id] = true
+		award_experience_once("bandit:%s" % normalized_id, EXPERIENCE_REWARD_BANDIT, "bandit_defeated")
 		var previous_index := current_task_index
 		var bandit_number := OAKLEAF_BANDIT_IDS.find(normalized_id) + 1
 		var bandit_event := build_canonical_activity_event({
@@ -526,6 +540,7 @@ func _record_oakleaf_encounter_victory(encounter_id: String, persist: bool) -> D
 		if not can_start_oakleaf_encounter(normalized_id):
 			return {"changed": false, "action": "blocked", "encounter_id": normalized_id}
 		oakleaf_boss_defeated = true
+		award_experience_once("bandit:%s" % normalized_id, EXPERIENCE_REWARD_BANDIT, "bandit_defeated")
 		oakleaf_return_to_teacher = true
 		var previous_index := current_task_index
 		current_task_index = OAKLEAF_RETURN_TEACHER_TASK_INDEX
@@ -790,6 +805,8 @@ func record_progression_encounter_victory(encounter_id: String, persist: bool = 
 	var group := _progression_group_for_id(normalized_id)
 	if not group.is_empty():
 		_progression_defeat_map(group)[normalized_id] = true
+		if group in ["deep_forest", "pinehill"]:
+			award_experience_once("bandit:%s" % normalized_id, EXPERIENCE_REWARD_BANDIT, "bandit_defeated")
 	var previous_index := current_task_index
 	var action := "progression_encounter_defeated"
 	if group == "deep_forest" and are_all_progression_bandits_defeated(group):
@@ -807,6 +824,7 @@ func record_progression_encounter_victory(encounter_id: String, persist: bool = 
 	elif normalized_id == "final_teacher":
 		final_teacher_defeated = true
 		journey_complete = true
+		award_experience_once("achievement:math-champion", EXPERIENCE_REWARD_ACHIEVEMENT, "achievement_unlocked")
 		city_school_stage = 4
 		current_task_index = tasks.size()
 		action = "journey_complete"
@@ -1102,6 +1120,92 @@ func _record_player_facing_completion(task_id: String) -> void:
 		return
 	_completed_player_facing_tasks[normalized] = true
 	total_quests_completed = _completed_player_facing_tasks.size()
+	award_experience_once("quest:%s" % normalized, EXPERIENCE_REWARD_QUEST, "quest_completed")
+
+
+func _reset_experience_progress() -> void:
+	player_level = 1
+	experience_points = 0
+	experience_answer_sequence = 0
+	experience_reward_event_ids.clear()
+	experience_changed.emit({"type": "restore", "level": player_level, "experience": experience_points, "required": get_experience_required_for_next_level()})
+
+
+func get_experience_required_for_next_level(level: int = -1) -> int:
+	var effective_level := player_level if level < 1 else level
+	return 100 + (maxi(1, effective_level) - 1) * 50
+
+
+func next_experience_answer_event_id() -> String:
+	experience_answer_sequence += 1
+	return "answer:%d" % experience_answer_sequence
+
+
+func record_quiz_answer_experience(is_correct: bool, event_id: String) -> Dictionary:
+	if not is_correct:
+		return {"awarded": false, "reason": "incorrect_answer"}
+	return award_experience_once(event_id, EXPERIENCE_REWARD_CORRECT_ANSWER, "correct_answer")
+
+
+func award_experience_once(event_id: String, amount: int, source: String) -> Dictionary:
+	var normalized_event_id := event_id.strip_edges()
+	if historical_replay_mode:
+		return {"awarded": false, "reason": "historical_replay"}
+	if normalized_event_id.is_empty() or amount <= 0:
+		return {"awarded": false, "reason": "invalid_reward"}
+	if experience_reward_event_ids.has(normalized_event_id):
+		return {"awarded": false, "reason": "duplicate_event"}
+
+	experience_reward_event_ids.append(normalized_event_id)
+	while experience_reward_event_ids.size() > EXPERIENCE_REWARD_HISTORY_LIMIT:
+		experience_reward_event_ids.pop_front()
+	var previous_level := player_level
+	var previous_experience := experience_points
+	var remaining_experience := experience_points + amount
+	var levels_gained: Array[int] = []
+	while remaining_experience >= get_experience_required_for_next_level(player_level):
+		remaining_experience -= get_experience_required_for_next_level(player_level)
+		player_level += 1
+		levels_gained.append(player_level)
+	experience_points = remaining_experience
+	var result := {
+		"type": "reward",
+		"awarded": true,
+		"event_id": normalized_event_id,
+		"amount": amount,
+		"source": source,
+		"previous_level": previous_level,
+		"level": player_level,
+		"levels_gained": levels_gained,
+		"previous_experience": previous_experience,
+		"experience": experience_points,
+		"required": get_experience_required_for_next_level(),
+	}
+	experience_changed.emit(result)
+	return result
+
+
+func _restore_experience_progress(data: Dictionary) -> void:
+	player_level = maxi(1, int(data.get("player_level", 1)))
+	experience_points = maxi(0, int(data.get("experience_points", 0)))
+	experience_answer_sequence = maxi(0, int(data.get("experience_answer_sequence", 0)))
+	experience_reward_event_ids.clear()
+	var raw_event_ids: Variant = data.get("experience_reward_event_ids", [])
+	if raw_event_ids is Array:
+		for raw_event_id in raw_event_ids:
+			var event_id := String(raw_event_id).strip_edges()
+			if not event_id.is_empty() and not experience_reward_event_ids.has(event_id):
+				experience_reward_event_ids.append(event_id)
+				if event_id.begins_with("answer:"):
+					var saved_sequence := event_id.trim_prefix("answer:")
+					if saved_sequence.is_valid_int():
+						experience_answer_sequence = maxi(experience_answer_sequence, saved_sequence.to_int())
+	while experience_reward_event_ids.size() > EXPERIENCE_REWARD_HISTORY_LIMIT:
+		experience_reward_event_ids.pop_front()
+	while experience_points >= get_experience_required_for_next_level(player_level):
+		experience_points -= get_experience_required_for_next_level(player_level)
+		player_level += 1
+	experience_changed.emit({"type": "restore", "level": player_level, "experience": experience_points, "required": get_experience_required_for_next_level()})
 
 
 func emit_tutorial_activity_started() -> bool:
@@ -1225,6 +1329,32 @@ func is_valid_existing_student_id(value: String) -> bool:
 	return is_valid_six_digit_id(value) or is_valid_new_student_id(value)
 
 
+func establish_verified_player_session(student_code: String, parent_code: String) -> bool:
+	var normalized_student_id := sanitize_student_id(student_code.strip_edges())
+	var normalized_parent_id := sanitize_six_digit_id(parent_code.strip_edges())
+	if not is_valid_existing_student_id(normalized_student_id) or not is_valid_six_digit_id(normalized_parent_id):
+		return false
+	student_id = normalized_student_id
+	parent_id = normalized_parent_id
+	_verified_player_session_student_id = normalized_student_id
+	_verified_player_session_parent_id = normalized_parent_id
+	return true
+
+
+func has_verified_player_session() -> bool:
+	return is_valid_existing_student_id(_verified_player_session_student_id) \
+			and is_valid_six_digit_id(_verified_player_session_parent_id) \
+			and student_id.strip_edges() == _verified_player_session_student_id \
+			and parent_id.strip_edges() == _verified_player_session_parent_id
+
+
+func clear_verified_player_session() -> void:
+	_verified_player_session_student_id = ""
+	_verified_player_session_parent_id = ""
+	student_id = ""
+	parent_id = ""
+
+
 func is_valid_new_student_id(value: String) -> bool:
 	if value.length() != 8:
 		return false
@@ -1298,6 +1428,7 @@ func start_new_game(profile: Dictionary, emit_progression_session_reset: bool = 
 	total_play_time = 0
 	_total_play_time_fraction = 0.0
 	difficulty_level = "Unknown"
+	_reset_experience_progress()
 	player_name = String(profile.get("player_name", "")).strip_edges()
 	gender = String(profile.get("gender", "male")).to_lower()
 	grade_level = String(profile.get("grade_level", "")).strip_edges()
@@ -2563,6 +2694,10 @@ func build_save_data() -> Dictionary:
 		"progress_percentage": progress_percentage,
 		"lesson_progress": lesson_progress,
 		"total_quests_completed": total_quests_completed,
+		"player_level": player_level,
+		"experience_points": experience_points,
+		"experience_answer_sequence": experience_answer_sequence,
+		"experience_reward_event_ids": experience_reward_event_ids.duplicate(),
 		"total_play_time": total_play_time,
 		"difficulty_level": difficulty_level,
 		"question_repetition_state": get_question_repetition_state(),
@@ -2865,6 +3000,7 @@ func apply_save_data(
 	progress_percentage = int(data.get("progress_percentage", 0))
 	lesson_progress = int(data.get("lesson_progress", 0))
 	total_quests_completed = _completed_player_facing_tasks.size() if not _completed_player_facing_tasks.is_empty() else int(data.get("total_quests_completed", 0))
+	_restore_experience_progress(data)
 	total_play_time = int(data.get("total_play_time", 0))
 	_total_play_time_fraction = 0.0
 	difficulty_level = String(data.get("difficulty_level", "Unknown"))
