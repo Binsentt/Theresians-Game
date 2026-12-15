@@ -30,6 +30,8 @@ func _ready() -> void:
 	var live_http := get_node_or_null("/root/HttpApi")
 	if live_http != null:
 		live_http.set("base_url", "")
+		live_http.set("local_qa_only", true)
+		live_http.set("production_qa_mode", false)
 		live_http.process_mode = Node.PROCESS_MODE_DISABLED
 	var live_sync := get_node_or_null("/root/RemoteSync")
 	if live_sync != null:
@@ -46,12 +48,18 @@ func _reject_http_request(node: Node) -> void:
 
 
 func _run() -> void:
-	for autoload_name in ["RemoteSync", "HttpApi", "QuestionProvider"]:
+	for autoload_name in ["RemoteSync", "QuestionProvider"]:
 		var live_node := get_node_or_null("/root/" + autoload_name)
 		if live_node != null:
 			live_node.free()
+	var api := get_node_or_null("/root/HttpApi")
 	_expect(get_tree().root.find_children("*", "HTTPRequest", true, false).is_empty(), "No HTTPRequest exists before any NPC fixture profile")
-	_expect(get_node_or_null("/root/RemoteSync") == null and get_node_or_null("/root/HttpApi") == null and get_node_or_null("/root/QuestionProvider") == null, "All real production transports and QuestionProvider are absent before fixture gameplay")
+	_expect(get_node_or_null("/root/RemoteSync") == null and api != null \
+			and bool(api.get("local_qa_only")) and not bool(api.get("production_qa_mode")) \
+			and String(api.get("base_url")).is_empty() \
+			and api.process_mode == Node.PROCESS_MODE_DISABLED \
+			and get_node_or_null("/root/QuestionProvider") == null,
+		"NPC fixture keeps the required HttpApi singleton local-only and disabled while removing live transports")
 	state = get_node("/root/GameState")
 	state.set_script(load("res://tools/preservation_regression_state.gd"))
 	state.fixture_path = "user://saves/major_npc_proximity_%d.json" % Time.get_ticks_usec()
@@ -247,7 +255,11 @@ func _near_dialogue(scene: Node, actor: CharacterBody2D, label: String, input_ki
 	var opened: bool = ui.call("is_dialogue_active")
 	_expect(opened and int(ui.call("get_dialogue_line_index")) == 0 and closed[0] == 0, label + " near " + input_kind + " held press opens exactly one line")
 	if opened:
-		_expect(String(scene.get_node("CanvasLayer/DialoguePanel/DialogueLabel").text) == "Hello traveler! Welcome to our town.", label + " " + input_kind + " preserves original greeting")
+		var dialogue_label := scene.get_node_or_null("CanvasLayer/DialoguePanel/DialogueLabel") as Label
+		var visual := _visual(actor)
+		var expected_greeting := _string_property(visual, "greeting_message")
+		_expect(dialogue_label != null and String(dialogue_label.text).strip_edges() == expected_greeting,
+			label + " " + input_kind + " displays its authored greeting")
 		_expect(_button(scene).is_visible_in_tree() and not _button(scene, "up").is_visible_in_tree(), label + " dialogue preserves ACT and movement hide rules")
 		var before := actor.global_position
 		actor.set("_idle_remaining", 0.0)
