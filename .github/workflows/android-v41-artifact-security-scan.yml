@@ -7,12 +7,6 @@ on:
       - codex/android-updater-ui-acceptance-20261216
     paths:
       - ".github/workflows/android-v41-artifact-security-scan.yml"
-  pull_request:
-    branches:
-      - main
-    types: [opened, synchronize, reopened]
-    paths:
-      - ".github/workflows/android-v41-artifact-security-scan.yml"
 
 permissions:
   actions: read
@@ -20,7 +14,7 @@ permissions:
 
 jobs:
   scan:
-    if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.repository == 'Binsentt/Theresians-Game' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -112,6 +106,80 @@ jobs:
           if digest != expected_sha:
               raise SystemExit("APK_SHA256=FAIL")
           print(f"APK_EXTRACTION_AND_SHA256=PASS; bytes={os.path.getsize(target)}; sha256={digest}")
+          PY
+
+      - name: Inspect APK package, signer, permissions, and PEM key payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager_path="$(command -v sdkmanager || true)"
+          if [[ -z "$sdkmanager_path" ]]; then
+            sdkmanager_path="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
+          fi
+          [[ -n "$sdkmanager_path" ]] || { echo "ANDROID_SDKMANAGER=UNAVAILABLE"; exit 1; }
+          "$sdkmanager_path" --sdk_root="$sdk_root" --install "build-tools;35.0.1" >/dev/null
+          aapt="$sdk_root/build-tools/35.0.1/aapt"
+          apksigner="$sdk_root/build-tools/35.0.1/apksigner"
+          apk="$RUNNER_TEMP/v41-apk/$EXPECTED_APK_NAME"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
+          "$aapt" dump permissions "$apk" > "$RUNNER_TEMP/apk-permissions.txt"
+          "$apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apk-signer.txt"
+          python3 - "$RUNNER_TEMP/apk-badging.txt" "$RUNNER_TEMP/apk-permissions.txt" "$RUNNER_TEMP/apk-signer.txt" "$apk" <<'PY'
+          import base64, hashlib, os, re, sys, zipfile
+          badging_path, permissions_path, signer_path, apk_path = sys.argv[1:]
+          badging = open(badging_path, encoding="utf-8", errors="replace").read()
+          permissions_text = open(permissions_path, encoding="utf-8", errors="replace").read()
+          signer_text = open(signer_path, encoding="utf-8", errors="replace").read()
+          package = re.search(r"^package:.*?name='([^']+)'.*?versionCode='(\d+)'", badging, re.M)
+          if not package or package.group(1) != "com.theresiansquest.game" or package.group(2) != "41":
+              raise SystemExit("APK_PACKAGE_OR_VERSION=FAIL")
+          if "native-code: 'arm64-v8a'" not in badging:
+              raise SystemExit("APK_ABI=FAIL")
+          fingerprint = re.search(r"certificate SHA-256 digest:\s*([A-Fa-f0-9:]+)", signer_text)
+          if not fingerprint or fingerprint.group(1).replace(":", "").upper() != "37359EDC6F244EFE542BEF773BE3B88CCD5D5D2C04E3AD2E42ECE5940FF84CE5":
+              raise SystemExit("APK_SIGNER=FAIL")
+          permissions = sorted(set(re.findall(r"name='([^']+)'", permissions_text)))
+          expected_permissions = sorted(["android.permission.INTERNET", "android.permission.REQUEST_INSTALL_PACKAGES"])
+          if permissions != expected_permissions:
+              print("APK_PERMISSION_REVIEW_REQUIRED=" + ",".join(permissions))
+              raise SystemExit("APK_PERMISSION_SET_MISMATCH")
+          print(f"APK_PACKAGE=PASS; id={package.group(1)}; versionCode={package.group(2)}; abi=arm64-v8a")
+          print("APK_SIGNER=PASS; sha256=37359EDC6F244EFE542BEF773BE3B88CCD5D5D2C04E3AD2E42ECE5940FF84CE5")
+          print("APK_PERMISSIONS=PASS; count=2; installer_confirmation_permission_present=true")
+          begin = re.compile(rb"-----BEGIN (RSA |EC |DSA )?PRIVATE KEY-----")
+          marker_count = 0
+          payload_count = 0
+          library_count = 0
+          with zipfile.ZipFile(apk_path) as archive:
+              libraries = [i for i in archive.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
+              if not libraries:
+                  raise SystemExit("APK_NATIVE_LIBRARIES=FAIL")
+              library_count = len(libraries)
+              for item in libraries:
+                  data = archive.read(item)
+                  for match in begin.finditer(data):
+                      marker_count += 1
+                      label = match.group(1) or b""
+                      key_type = label.strip() or b"PRIVATE"
+                      end_tag = b"-----END " + key_type + b" PRIVATE KEY-----" if key_type != b"PRIVATE" else b"-----END PRIVATE KEY-----"
+                      end = data.find(end_tag, match.end(), match.end() + 131072)
+                      if end < 0:
+                          continue
+                      payload = data[match.end():end].replace(b"\x00", b"")
+                      compact = re.sub(rb"\s+", b"", payload)
+                      if not compact or not re.fullmatch(rb"[A-Za-z0-9+/=]+", compact):
+                          continue
+                      try:
+                          decoded = base64.b64decode(compact, validate=True)
+                      except Exception:
+                          continue
+                      if len(decoded) >= 128 and decoded[:1] == b"\x30":
+                          payload_count += 1
+          if payload_count:
+              print(f"PRIVATE_KEY_PEM_PAYLOAD=DETECTED; markers={marker_count}; libraries={library_count}")
+              raise SystemExit("Sensitive private-key payload candidate found; contents withheld.")
+          print(f"PRIVATE_KEY_PEM_PAYLOAD=NOT_FOUND; marker_strings={marker_count}; libraries_scanned={library_count}; contents_not_logged=true")
           PY
 
       - name: Install ClamAV and refresh signatures
