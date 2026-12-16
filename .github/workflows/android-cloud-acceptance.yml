@@ -150,7 +150,10 @@ jobs:
           export ANDROID_HOME="$SDK_ROOT"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$PATH"
-          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n QuestCloudApi35 -k 'system-images;android-35;google_apis;x86_64' --device pixel_5
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n QuestCloudApi35 -k 'system-images;android-35;google_apis;x86_64' --device pixel_5 -p "$ANDROID_AVD_HOME/QuestCloudApi35.avd"
+          test -s "$ANDROID_AVD_HOME/QuestCloudApi35.ini"
           "$ANDROID_HOME/emulator/emulator" -avd QuestCloudApi35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
           set +e
           timeout 120 adb wait-for-device
