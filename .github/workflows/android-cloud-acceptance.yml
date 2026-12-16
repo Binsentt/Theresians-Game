@@ -66,7 +66,7 @@ jobs:
           expected_signer = os.environ["EXPECTED_SIGNER"]
           cases = [("v39", 39, "artifacts/v39"), ("v40", 40, "artifacts/v40"), ("v41", 41, "artifacts/v41")]
           key_patterns = {
-              "private_key_pem": re.compile(rb"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH) )?PRIVATE KEY-----[\\t \\r\\n]+[A-Za-z0-9+/=\\t \\r\\n]{64,}?-----END (?:(?:RSA|EC|DSA|OPENSSH) )?PRIVATE KEY-----", re.S),
+              "private_key_pem": re.compile(rb"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH) )?(?:ENCRYPTED )?PRIVATE KEY-----[\t \r\n]+[A-Za-z0-9+/=\t \r\n]{64,}?-----END (?:(?:RSA|EC|DSA|OPENSSH) )?(?:ENCRYPTED )?PRIVATE KEY-----", re.S),
               "openai_key": re.compile(rb"\bsk-(?:proj|live|svc)-[A-Za-z0-9_-]{20,}\b", re.I),
               "github_token": re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{25,}\b"),
               "aws_key": re.compile(rb"\bAKIA[0-9A-Z]{16}\b"),
@@ -94,10 +94,10 @@ jobs:
                   data_files = sum(pathlib.PurePosixPath(name).suffix.lower() in {".db", ".sqlite", ".sqlite3", ".csv", ".jsonl", ".pem", ".p12", ".jks", ".keystore"} for name in names)
                   secret_hits = set()
                   private_key_markers = set()
-                  header_pattern = re.compile(rb"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH) )?PRIVATE KEY-----")
+                  header_pattern = re.compile(rb"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH) )?(?:ENCRYPTED )?PRIVATE KEY-----")
                   data_suffixes = {".db", ".sqlite", ".sqlite3", ".csv", ".jsonl", ".pem", ".p12", ".jks", ".keystore"}
                   data_files = sum(pathlib.PurePosixPath(name).suffix.lower() in data_suffixes for name in names)
-                  overlap = 256
+                  overlap = 131072
                   for info in z.infolist():
                       if info.is_dir():
                           continue
