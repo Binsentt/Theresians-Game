@@ -4,7 +4,14 @@ on:
   push:
     branches:
       - main
+      - codex/android-auto-updater-20261216
   workflow_dispatch:
+    inputs:
+      create_draft_release:
+        description: Create a DRAFT GitHub Release containing this verified APK and manifest. It will not be public until an owner publishes it manually.
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,9 +24,12 @@ env:
   GODOT_VERSION: 4.6.1
   ANDROID_API_LEVEL: "35"
   ANDROID_BUILD_TOOLS: 35.0.1
+  GODOT_LINUX_ARCHIVE_SHA256: cecd0cb6b55e931318a9d7237dc4197d69ea914966787a454808523626e2789f
+  GODOT_EXPORT_TEMPLATES_SHA256: e6d372afd4fdfaae9571eb5e3568afcd96ce6db9a569244034154faf0ac69875
   ANDROID_PRESET: Android
   ANDROID_PACKAGE_ID: com.theresiansquest.game
   EXPECTED_DEBUG_CERT_SHA256: 37359EDC6F244EFE542BEF773BE3B88CCD5D5D2C04E3AD2E42ECE5940FF84CE5
+  ANDROID_BOOTSTRAP_VERSION_CODE: "36"
 
 jobs:
   export-internal-apk:
@@ -70,6 +80,10 @@ jobs:
               raise SystemExit("The Android preset permits a non-arm64 ABI.")
           if 'permissions/internet=true' not in android:
               raise SystemExit("Internet permission is not enabled in the Android preset.")
+          if 'gradle_build/use_gradle_build=true' not in android:
+              raise SystemExit("The Android preset must use the Gradle build for the v2 native plugin.")
+          if 'android.permission.REQUEST_INSTALL_PACKAGES' not in android:
+              raise SystemExit("The user-confirmed Android package installer permission is missing.")
           config = json.loads(Path("Data/api_config.json").read_text(encoding="utf-8"))
           if config.get("production_url") != "https://theresiansquest.com":
               raise SystemExit("The committed production API URL is not the approved URL.")
@@ -91,6 +105,22 @@ jobs:
           set -euo pipefail
           sdkmanager "platform-tools" "platforms;android-${ANDROID_API_LEVEL}" "build-tools;${ANDROID_BUILD_TOOLS}" >/dev/null
 
+      - name: Install Gradle and build the Godot Android updater plugin
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Compile and stage the updater AARs
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p android/updater-plugin \
+            :plugin:copyDebugAARToGodot \
+            :plugin:copyReleaseAARToGodot \
+            --no-daemon
+          test -s addons/AndroidUpdateBridge/bin/debug/AndroidUpdateBridge-debug.aar
+          test -s addons/AndroidUpdateBridge/bin/release/AndroidUpdateBridge-release.aar
+
       - name: Download and verify Godot 4.6.1 and export templates
         shell: bash
         run: |
@@ -106,6 +136,8 @@ jobs:
           curl --fail --location --retry 3 --silent --show-error \
             --output "$templates_tgz" \
             "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          echo "${GODOT_LINUX_ARCHIVE_SHA256}  ${godot_zip}" | sha256sum --check --status
+          echo "${GODOT_EXPORT_TEMPLATES_SHA256}  ${templates_tgz}" | sha256sum --check --status
           unzip -q "$godot_zip" -d "$godot_dir"
           godot_bin="$godot_dir/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
           chmod +x "$godot_bin"
@@ -152,6 +184,10 @@ jobs:
           version_code=$((ANDROID_INTERNAL_VERSION_BASE + GITHUB_RUN_NUMBER))
           if (( version_code > 2100000000 )); then
             echo "Computed Android version code is outside the supported range." >&2
+            exit 1
+          fi
+          if [[ ! "$ANDROID_BOOTSTRAP_VERSION_CODE" =~ ^[0-9]+$ ]] || (( ANDROID_BOOTSTRAP_VERSION_CODE < 1 || ANDROID_BOOTSTRAP_VERSION_CODE >= version_code )); then
+            echo "The updater bootstrap version must be a positive versionCode lower than this APK." >&2
             exit 1
           fi
           version_name="0.0.${version_code}-internal"
@@ -217,6 +253,7 @@ jobs:
           set_option("version/name", version_name)
           set_option("package/unique_name", package_id)
           set_option("package/signed", True)
+          set_option("gradle_build/use_gradle_build", True)
           set_option("architectures/armeabi-v7a", False)
           set_option("architectures/arm64-v8a", True)
           set_option("architectures/x86", False)
@@ -244,6 +281,7 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$KEYSTORE_PATH"
           export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$ANDROID_INTERNAL_DEBUG_KEY_ALIAS"
           export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$ANDROID_INTERNAL_DEBUG_KEY_PASSWORD"
+          "$GODOT_BIN" --headless --path "$CI_PROJECT" --editor --install-android-build-template --quit
           apk_path="$ARTIFACT_DIR/TheresiansQuest-Android-Internal-${VERSION_CODE}.apk"
           "$GODOT_BIN" --headless --path "$CI_PROJECT" --export-release "$ANDROID_PRESET" "$apk_path"
           test -s "$apk_path"
@@ -291,6 +329,28 @@ jobs:
           fi
           sha256="$(sha256sum "$apk_path" | awk '{print toupper($1)}')"
           size_bytes="$(stat -c '%s' "$apk_path")"
+          version_tag="android-v${VERSION_NAME}"
+          apk_name="$(basename "$apk_path")"
+          manifest_path="$ARTIFACT_DIR/android-update-manifest.json"
+          python3 - "$manifest_path" "$GITHUB_REPOSITORY" "$version_tag" "$apk_name" "$VERSION_CODE" "$VERSION_NAME" "$EXPECTED_DEBUG_CERT_SHA256" "$sha256" "$size_bytes" "$ANDROID_BOOTSTRAP_VERSION_CODE" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          output_path, repository, tag, apk_name, code, name, signer, digest, size, minimum_version = sys.argv[1:]
+          manifest = {
+              "schema_version": 1,
+              "package_id": "com.theresiansquest.game",
+              "version_code": int(code),
+              "version_name": name,
+              "minimum_supported_version_code": int(minimum_version),
+              "signer_sha256": signer.upper(),
+              "sha256": digest.upper(),
+              "size_bytes": int(size),
+              "download_url": f"https://github.com/{repository}/releases/download/{tag}/{apk_name}",
+          }
+          Path(output_path).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
           report="$ARTIFACT_DIR/build-report.txt"
           {
             echo "source_commit=$GITHUB_SHA"
@@ -300,11 +360,14 @@ jobs:
             echo "package_id=$ANDROID_PACKAGE_ID"
             echo "version_code=$VERSION_CODE"
             echo "version_name=$VERSION_NAME"
+            echo "minimum_supported_version_code=$ANDROID_BOOTSTRAP_VERSION_CODE"
             echo "architecture=arm64-v8a"
             echo "signing=approved-existing-debug-identity"
             echo "apk_file=$(basename "$apk_path")"
             echo "apk_size_bytes=$size_bytes"
             echo "sha256=$sha256"
+            echo "release_tag=$version_tag"
+            echo "update_manifest=android-update-manifest.json"
           } > "$report"
           {
             printf '%s\n' '## Android internal APK'
@@ -318,6 +381,7 @@ jobs:
             printf '%s\n' "- Signing: approved existing debug identity"
             printf '%s\n' "- APK size: $size_bytes bytes"
             printf '%s\n' "- SHA-256: $sha256"
+            printf '%s\n' "- Release manifest: android-update-manifest.json"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload verified internal APK artifact
@@ -328,3 +392,96 @@ jobs:
           path: |
             ${{ runner.temp }}/theresians-quest-internal-artifact/*.apk
             ${{ runner.temp }}/theresians-quest-internal-artifact/build-report.txt
+            ${{ runner.temp }}/theresians-quest-internal-artifact/android-update-manifest.json
+
+  create-draft-release:
+    name: Create a non-public Android update draft
+    if: github.event_name == 'workflow_dispatch' && inputs.create_draft_release == true && github.ref == 'refs/heads/main'
+    needs: export-internal-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the exact APK and manifest built by this run
+        uses: actions/download-artifact@v4
+        with:
+          name: TheresiansQuest-Android-Internal-${{ github.sha }}
+          path: release-artifacts
+
+      - name: Verify the source binding and create a draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_SOURCE: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk_path="$(find release-artifacts -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$apk_path" && test -s "$apk_path"
+          python3 - "$EXPECTED_SOURCE" release-artifacts/build-report.txt release-artifacts/android-update-manifest.json "$apk_path" <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          expected_source, report_path, manifest_path, apk_path = sys.argv[1:]
+          report = {}
+          for line in Path(report_path).read_text(encoding="utf-8").splitlines():
+              if "=" in line:
+                  key, value = line.split("=", 1)
+                  report[key] = value
+          if report.get("source_commit") != expected_source:
+              raise SystemExit("The APK artifact does not match this exact workflow source commit.")
+          tag = report.get("release_tag", "")
+          if not re.fullmatch(r"android-v0\.0\.[0-9]+-internal", tag):
+              raise SystemExit("The release tag is not a validated internal version tag.")
+          if Path(apk_path).name != report.get("apk_file"):
+              raise SystemExit("The attached APK filename does not match the verified build report.")
+          manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+          if manifest.get("package_id") != "com.theresiansquest.game":
+              raise SystemExit("The update manifest package ID is unexpected.")
+          if int(manifest.get("version_code", 0)) != int(report.get("version_code", 0)):
+              raise SystemExit("The update manifest versionCode does not match the APK build report.")
+          if manifest.get("version_name") != report.get("version_name"):
+              raise SystemExit("The update manifest version name does not match the APK build report.")
+          if int(manifest.get("minimum_supported_version_code", 0)) != int(report.get("minimum_supported_version_code", 0)):
+              raise SystemExit("The update manifest bootstrap compatibility does not match the build report.")
+          if not re.fullmatch(r"[A-F0-9]{64}", manifest.get("sha256", "")):
+              raise SystemExit("The update manifest metadata is invalid.")
+          minimum_version = int(manifest.get("minimum_supported_version_code", 0))
+          if minimum_version < 1 or minimum_version >= int(manifest["version_code"]):
+              raise SystemExit("The update manifest bootstrap compatibility range is invalid.")
+          if not manifest.get("download_url", "").startswith("https://github.com/Binsentt/Theresians-Game/releases/download/"):
+              raise SystemExit("The manifest download host is not the approved repository release host.")
+          if manifest.get("signer_sha256") != "37359EDC6F244EFE542BEF773BE3B88CCD5D5D2C04E3AD2E42ECE5940FF84CE5":
+              raise SystemExit("The update manifest signer does not match the approved existing certificate.")
+          if int(manifest.get("size_bytes", 0)) <= 0 or not re.fullmatch(r"[0-9A-F]{64}", manifest.get("sha256", "")):
+              raise SystemExit("The update manifest size or SHA-256 is invalid.")
+          expected_download = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/{Path(apk_path).name}"
+          if manifest.get("download_url") != expected_download:
+              raise SystemExit("The update URL is not bound to the verified release tag.")
+          digest = hashlib.sha256()
+          with Path(apk_path).open("rb") as apk_file:
+              for chunk in iter(lambda: apk_file.read(1024 * 1024), b""):
+                  digest.update(chunk)
+          if digest.hexdigest().upper() != manifest["sha256"]:
+              raise SystemExit("The APK bytes do not match the update manifest SHA-256.")
+          if Path(apk_path).stat().st_size != int(manifest.get("size_bytes", 0)):
+              raise SystemExit("The APK bytes do not match the update manifest size.")
+          print(tag)
+          PY
+          release_tag="$(sed -n 's/^release_tag=//p' release-artifacts/build-report.txt)"
+          if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Refusing to replace an existing release or tag." >&2
+            exit 1
+          fi
+          gh release create "$release_tag" \
+            "$apk_path" \
+            release-artifacts/android-update-manifest.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$EXPECTED_SOURCE" \
+            --draft \
+            --title "Theresians Quest ${release_tag}" \
+            --notes "Verified Android updater candidate. This release is a draft and is not distributed to installed clients. An owner must review and explicitly publish it."

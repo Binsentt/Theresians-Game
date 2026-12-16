@@ -28,6 +28,11 @@ AudioSettingsManager="*res://scripts/audio_settings_manager.gd"
 MusicManager="*res://scripts/music_manager.gd"
 HttpApi="*res://scripts/http_api.gd"
 RemoteSync="*res://scripts/remote_sync.gd"
+AndroidUpdateManager="*res://scripts/android_update_manager.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/AndroidUpdateBridge/plugin.cfg")
 
 [display]
 

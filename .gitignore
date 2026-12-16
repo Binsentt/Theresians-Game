@@ -17,6 +17,9 @@ tools/Godot_v4.6.1-stable_win64.exe
 # Build output
 build/
 dist/
+android/updater-plugin/.gradle/
+android/updater-plugin/plugin/build/
+addons/AndroidUpdateBridge/bin/*.aar
 
 # Temporary files
 *.tmp
