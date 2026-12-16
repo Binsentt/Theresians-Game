@@ -1,0 +1,161 @@
+name: Android Cloud Artifact and Update Acceptance
+
+on:
+  push:
+    branches:
+      - codex/android-cloud-acceptance-20261216
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  audit-and-update-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Download v39 artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: TheresiansQuest-Android-Internal-d2350025c0182dbe902ff969c018b749ba8ae18e
+          path: artifacts/v39
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49697729874
+      - name: Download v40 artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: TheresiansQuest-Android-Internal-d2350025c0182dbe902ff969c018b749ba8ae18e
+          path: artifacts/v40
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49704009517
+      - name: Download v41 artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: TheresiansQuest-Android-Internal-f9058d2ce177c2b333b9fc719ecb20bf7082df21
+          path: artifacts/v41
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49714966895
+      - name: Install Android inspection and emulator tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "build-tools;35.0.1" "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
+      - name: Audit payload hashes, package, signer, ABI, and secret patterns
+        shell: bash
+        env:
+          EXPECTED_SIGNER: 37359EDC6F244EFE542BEF773BE3B88CCD5D5D2C04E3AD2E42ECE5940FF84CE5
+        run: |
+          set -euo pipefail
+          export APK_V39="$(find artifacts/v39 -maxdepth 2 -type f -name '*.apk' -print -quit)"
+          export APK_V40="$(find artifacts/v40 -maxdepth 2 -type f -name '*.apk' -print -quit)"
+          export APK_V41="$(find artifacts/v41 -maxdepth 2 -type f -name '*.apk' -print -quit)"
+          test -s "$APK_V39" && test -s "$APK_V40" && test -s "$APK_V41"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess, zipfile
+          sdk = pathlib.Path(os.environ["ANDROID_HOME"])
+          tools = sdk / "build-tools" / "35.0.1"
+          expected_signer = os.environ["EXPECTED_SIGNER"]
+          cases = [("v39", 39, "artifacts/v39"), ("v40", 40, "artifacts/v40"), ("v41", 41, "artifacts/v41")]
+          key_patterns = {
+              "private_key": re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+              "openai_key": re.compile(rb"\bsk-(?:proj|live|svc)-[A-Za-z0-9_-]{20,}\b", re.I),
+              "github_token": re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{25,}\b"),
+              "aws_key": re.compile(rb"\bAKIA[0-9A-Z]{16}\b"),
+          }
+          findings, rows = [], []
+          for label, version, folder in cases:
+              base = pathlib.Path(folder)
+              apks = list(base.glob("*.apk"))
+              mpaths = list(base.glob("android-update-manifest.json"))
+              if len(apks) != 1 or len(mpaths) != 1:
+                  raise SystemExit(f"{label}: expected one APK and one manifest")
+              apk, mp = apks[0], mpaths[0]
+              raw, mraw = apk.read_bytes(), mp.read_bytes()
+              manifest = json.loads(mraw)
+              apk_hash = hashlib.sha256(raw).hexdigest().upper()
+              manifest_hash = hashlib.sha256(mraw).hexdigest().upper()
+              badging = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
+              meta = re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging)
+              cert_out = subprocess.check_output([str(tools / "apksigner"), "verify", "--print-certs", str(apk)], text=True)
+              cert_match = re.search(r"Signer #1 certificate SHA-256 digest: ([A-Fa-f0-9:]+)", cert_out)
+              cert = cert_match.group(1).replace(":", "").upper() if cert_match else ""
+              with zipfile.ZipFile(apk) as z:
+                  names = z.namelist()
+                  abis = sorted({name.split("/")[1] for name in names if name.startswith("lib/") and len(name.split("/")) > 2})
+                  data_files = sum(pathlib.PurePosixPath(name).suffix.lower() in {".db", ".sqlite", ".sqlite3", ".csv", ".jsonl", ".pem", ".p12", ".jks", ".keystore"} for name in names)
+                  secret_count = sum(bool(pattern.search(raw)) for pattern in key_patterns.values())
+                  for info in z.infolist():
+                      if info.is_dir() or info.file_size > 10 * 1024 * 1024:
+                          continue
+                      if pathlib.PurePosixPath(info.filename).suffix.lower() in {".gd", ".tscn", ".json", ".xml", ".cfg", ".txt", ".properties"}:
+                          body = z.read(info)
+                          secret_count += sum(bool(pattern.search(body)) for pattern in key_patterns.values())
+              good = (
+                  manifest.get("package_id") == "com.theresiansquest.game"
+                  and int(manifest.get("version_code", -1)) == version
+                  and manifest.get("sha256") == apk_hash
+                  and int(manifest.get("size_bytes", -1)) == len(raw)
+                  and manifest.get("signer_sha256") == expected_signer
+                  and bool(meta) and meta.group(1) == "com.theresiansquest.game" and int(meta.group(2)) == version
+                  and cert == expected_signer and "arm64-v8a" in abis and secret_count == 0 and data_files == 0
+                  and manifest.get("download_url", "").startswith("https://github.com/Binsentt/Theresians-Game/releases/download/")
+              )
+              if not good: findings.append(label)
+              rows.append((label, apk.name, apk_hash, manifest_hash, cert, ",".join(abis), secret_count, data_files))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("# Android artifact audit\n\n")
+              for r in rows:
+                  f.write(f"- {r[0]} {r[1]}: APK SHA-256 {r[2]}; manifest SHA-256 {r[3]}; signer {r[4]}; ABI {r[5]}; secret-pattern count {r[6]}; sensitive-container count {r[7]}.\n")
+              f.write("\nStatic pattern scanning cannot identify arbitrary names or prove absence of all private data; nonzero findings require human review.\n")
+          for r in rows:
+              print(json.dumps({"version":r[0],"apk_sha256":r[2],"manifest_sha256":r[3],"signer":r[4],"abi":r[5],"secret_pattern_count":r[6],"sensitive_container_count":r[7]}))
+          if findings:
+              raise SystemExit("ARTIFACT_AUDIT=FAIL; versions=" + ",".join(findings))
+          print("ARTIFACT_AUDIT=PASS")
+          PY
+      - name: Exercise v39 to v40 to v41 package-update smoke on cloud emulator
+        shell: bash
+        env:
+          PACKAGE_ID: com.theresiansquest.game
+        run: |
+          set -euo pipefail
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n QuestCloudApi35 -k 'system-images;android-35;google_apis;x86_64' --device pixel_5
+          "$ANDROID_HOME/emulator/emulator" -avd QuestCloudApi35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi
+            sleep 5
+          done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]
+          APK39="$(find artifacts/v39 -maxdepth 2 -type f -name '*.apk' -print -quit)"
+          APK40="$(find artifacts/v40 -maxdepth 2 -type f -name '*.apk' -print -quit)"
+          APK41="$(find artifacts/v41 -maxdepth 2 -type f -name '*.apk' -print -quit)"
+          adb install "$APK39"
+          adb shell monkey -p "$PACKAGE_ID" 1 >/dev/null
+          sleep 8
+          adb shell pidof "$PACKAGE_ID" >/dev/null
+          adb root
+          adb wait-for-device
+          UID="$(adb shell stat -c '%u' "/data/user/0/$PACKAGE_ID" | tr -d '\r')"
+          [ -n "$UID" ]
+          adb shell "mkdir -p /data/user/0/$PACKAGE_ID/files; printf '%s\\n' 'synthetic-cloud-update-marker-v39' > /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker; chown $UID:$UID /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker; restorecon /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker"
+          adb install -r "$APK40"
+          adb shell "grep -qx 'synthetic-cloud-update-marker-v39' /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker"
+          adb shell dumpsys package "$PACKAGE_ID" | grep -E 'versionCode=40([[:space:]]|$)'
+          adb install -r "$APK41"
+          adb shell "grep -qx 'synthetic-cloud-update-marker-v39' /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker"
+          adb shell dumpsys package "$PACKAGE_ID" | grep -E 'versionCode=41([[:space:]]|$)'
+          adb shell monkey -p "$PACKAGE_ID" 1 >/dev/null
+          sleep 8
+          adb shell pidof "$PACKAGE_ID" >/dev/null
+          latest="$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' 'https://api.github.com/repos/Binsentt/Theresians-Game/releases/latest')"
+          printf 'CLOUD_EMULATOR_PACKAGE_UPDATE_CHAIN=PASS\n'
+          printf 'SYNTHETIC_APP_PRIVATE_MARKER_PRESERVED=PASS\n'
+          printf 'REAL_GAME_SAVE_RETENTION=NOT_TESTED_SYNTHETIC_MARKER_ONLY\n'
+          printf 'IN_GAME_DOWNLOAD_AND_INSTALL_CONFIRMATION=NOT_TESTED_ADB_INSTALL_BYPASSES_CONFIRMATION\n'
+          printf 'V41_RETRY_FLOW=NOT_TESTED_PUBLIC_RELEASE_ENDPOINT_UNAVAILABLE\n'
+          printf 'LATEST_RELEASE_HTTP_STATUS=%s\n' "$latest"
