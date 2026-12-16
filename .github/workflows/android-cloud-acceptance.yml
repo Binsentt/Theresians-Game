@@ -85,6 +85,9 @@ jobs:
               manifest_hash = hashlib.sha256(mraw).hexdigest().upper()
               badging = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
               meta = re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging)
+              permission_out = subprocess.check_output([str(tools / "aapt"), "dump", "permissions", str(apk)], text=True)
+              internet_permission = "android.permission.INTERNET" in permission_out
+              installer_permission = "android.permission.REQUEST_INSTALL_PACKAGES" in permission_out
               cert_out = subprocess.check_output([str(tools / "apksigner"), "verify", "--print-certs", str(apk)], text=True)
               cert_match = re.search(r"Signer #1 certificate SHA-256 digest: ([A-Fa-f0-9:]+)", cert_out)
               cert = cert_match.group(1).replace(":", "").upper() if cert_match else ""
@@ -124,18 +127,18 @@ jobs:
                   and int(manifest.get("size_bytes", -1)) == len(raw)
                   and manifest.get("signer_sha256") == expected_signer
                   and bool(meta) and meta.group(1) == "com.theresiansquest.game" and int(meta.group(2)) == version
-                  and cert == expected_signer and "arm64-v8a" in abis and secret_count == 0 and data_files == 0
+                  and cert == expected_signer and "arm64-v8a" in abis and internet_permission and installer_permission and secret_count == 0 and data_files == 0
                   and manifest.get("download_url", "").startswith("https://github.com/Binsentt/Theresians-Game/releases/download/")
               )
               if not good: findings.append(label)
-              rows.append((label, apk.name, apk_hash, manifest_hash, cert, ",".join(abis), secret_count, data_files, safe_hits, marker_hits))
+              rows.append((label, apk.name, apk_hash, manifest_hash, cert, ",".join(abis), secret_count, data_files, safe_hits, marker_hits, internet_permission, installer_permission))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
               f.write("# Android artifact audit\n\n")
               for r in rows:
-                  f.write(f"- {r[0]} {r[1]}: APK SHA-256 {r[2]}; manifest SHA-256 {r[3]}; signer {r[4]}; ABI {r[5]}; secret-pattern count {r[6]}; sensitive-container count {r[7]}.\n")
+                  f.write(f"- {r[0]} {r[1]}: APK SHA-256 {r[2]}; manifest SHA-256 {r[3]}; signer {r[4]}; ABI {r[5]}; INTERNET permission {r[10]}; REQUEST_INSTALL_PACKAGES permission {r[11]}; secret-pattern count {r[6]}; sensitive-container count {r[7]}.\n")
               f.write("\nStatic pattern scanning cannot identify arbitrary names or prove absence of all private data; nonzero findings require human review.\n")
           for r in rows:
-              print(json.dumps({"version":r[0],"apk_sha256":r[2],"manifest_sha256":r[3],"signer":r[4],"abi":r[5],"secret_pattern_count":r[6],"sensitive_container_count":r[7],"sanitized_matches":r[8],"private_key_header_markers_only":r[9]}))
+              print(json.dumps({"version":r[0],"apk_sha256":r[2],"manifest_sha256":r[3],"signer":r[4],"abi":r[5],"secret_pattern_count":r[6],"sensitive_container_count":r[7],"sanitized_matches":r[8],"private_key_header_markers_only":r[9],"internet_permission":r[10],"installer_permission":r[11]}))
           if findings:
               raise SystemExit("ARTIFACT_AUDIT=FAIL; versions=" + ",".join(findings))
           print("ARTIFACT_AUDIT=PASS")
