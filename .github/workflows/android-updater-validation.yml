@@ -2,20 +2,11 @@ name: Android Updater Validation
 
 on:
   pull_request:
-    paths:
-      - "addons/AndroidUpdateBridge/**"
-      - "android/updater-plugin/**"
-      - "scripts/android_update_*.gd"
-      - "ui/android_update_dialog.gd"
-      - "tools/android_update_manifest_test.gd"
-      - "project.godot"
-      - "export_presets.cfg"
-      - ".github/workflows/android-updater-validation.yml"
-      - ".github/workflows/android-internal-apk.yml"
+    branches:
+      - android-release
   push:
     branches:
       - codex/android-auto-updater-20261216
-
 permissions:
   contents: read
 

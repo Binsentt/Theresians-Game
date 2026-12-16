@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - codex/android-auto-updater-20261216
+      - android-release
   workflow_dispatch:
     inputs:
       create_draft_release:
@@ -182,6 +183,24 @@ jobs:
             exit 1
           fi
           version_code=$((ANDROID_INTERNAL_VERSION_BASE + GITHUB_RUN_NUMBER))
+          max_existing_version=0
+          if ! internal_tags="$(git ls-remote --tags --refs origin 'refs/tags/android-v0.0.*-internal')"; then
+            echo "Unable to read existing Android release tags; refusing to calculate a versionCode." >&2
+            exit 1
+          fi
+          while IFS=$'\t' read -r _object tag_ref; do
+            tag="${tag_ref#refs/tags/}"
+            if [[ "$tag" =~ ^android-v0\.0\.([0-9]+)-internal$ ]]; then
+              tagged_version=$((10#${BASH_REMATCH[1]}))
+              if (( tagged_version > max_existing_version )); then
+                max_existing_version=$tagged_version
+              fi
+            fi
+          done <<< "$internal_tags"
+          if (( version_code <= max_existing_version )); then
+            echo "Computed versionCode does not exceed the highest existing Android internal release tag." >&2
+            exit 1
+          fi
           if (( version_code > 2100000000 )); then
             echo "Computed Android version code is outside the supported range." >&2
             exit 1
@@ -395,7 +414,9 @@ jobs:
 
   create-draft-release:
     name: Create a non-public Android update draft
-    if: github.event_name == 'workflow_dispatch' && inputs.create_draft_release == true && github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/android-release') ||
+      (github.event_name == 'workflow_dispatch' && inputs.create_draft_release == true && github.ref == 'refs/heads/main')
     needs: export-internal-apk
     runs-on: ubuntu-24.04
     timeout-minutes: 10
