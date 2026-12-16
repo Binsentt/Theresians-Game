@@ -78,11 +78,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/v41-artifact.zip" "$RUNNER_TEMP/v41-apk" <<'PY'
-          import hashlib, os, shutil, stat, sys, zipfile
+          import hashlib, os, re, shutil, stat, sys, zipfile
           from pathlib import PurePosixPath
           archive, out_dir = sys.argv[1:3]
           expected_name = os.environ["EXPECTED_APK_NAME"]
           expected_sha = os.environ["EXPECTED_APK_SHA256"]
+          expected_members = {expected_name, "build-report.txt", "android-update-manifest.json"}
           os.makedirs(out_dir, mode=0o700, exist_ok=True)
           with zipfile.ZipFile(archive) as zf:
               infos = zf.infolist()
@@ -91,21 +92,35 @@ jobs:
               for info in infos:
                   member = PurePosixPath(info.filename)
                   mode = info.external_attr >> 16
-                  if member.is_absolute() or ".." in member.parts or stat.S_ISLNK(mode):
+                  if member.is_absolute() or ".." in member.parts or "\\" in info.filename or re.match(r"^[A-Za-z]:", info.filename) or stat.S_ISLNK(mode):
                       raise SystemExit("ZIP_PATH_SAFETY=FAIL")
               bad = zf.testzip()
               if bad is not None:
                   raise SystemExit("ZIP_CRC=FAIL")
-              matches = [i for i in infos if PurePosixPath(i.filename).name == expected_name and not i.is_dir()]
+              files = [i for i in infos if not i.is_dir()]
+              member_names = [PurePosixPath(i.filename).name for i in files]
+              if len(member_names) != len(expected_members) or set(member_names) != expected_members:
+                  raise SystemExit("ZIP_MEMBER_ALLOWLIST=FAIL")
+              for info, name in zip(files, member_names):
+                  digest = hashlib.sha256()
+                  with zf.open(info) as member_stream:
+                      for chunk in iter(lambda: member_stream.read(1024 * 1024), b""):
+                          digest.update(chunk)
+                  print(f"ZIP_MEMBER=PASS; name={name}; bytes={info.file_size}; sha256={digest.hexdigest().upper()}")
+              matches = [i for i in files if PurePosixPath(i.filename).name == expected_name]
               if len(matches) != 1 or matches[0].file_size > 512 * 1024 * 1024:
                   raise SystemExit("EXPECTED_APK_ENTRY=FAIL")
               target = os.path.join(out_dir, expected_name)
               with zf.open(matches[0]) as source, open(target, "wb") as dest:
                   shutil.copyfileobj(source, dest)
-          digest = hashlib.sha256(open(target, "rb").read()).hexdigest().upper()
-          if digest != expected_sha:
+          digest = hashlib.sha256()
+          with open(target, "rb") as apk_file:
+              for chunk in iter(lambda: apk_file.read(1024 * 1024), b""):
+                  digest.update(chunk)
+          actual_sha = digest.hexdigest().upper()
+          if actual_sha != expected_sha:
               raise SystemExit("APK_SHA256=FAIL")
-          print(f"APK_EXTRACTION_AND_SHA256=PASS; bytes={os.path.getsize(target)}; sha256={digest}")
+          print(f"APK_EXTRACTION_AND_SHA256=PASS; bytes={os.path.getsize(target)}; sha256={actual_sha}")
           PY
 
       - name: Inspect APK package, signer, permissions, and PEM key payloads
@@ -127,6 +142,8 @@ jobs:
           "$apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apk-signer.txt"
           python3 - "$RUNNER_TEMP/apk-badging.txt" "$RUNNER_TEMP/apk-permissions.txt" "$RUNNER_TEMP/apk-signer.txt" "$apk" <<'PY'
           import base64, hashlib, os, re, sys, zipfile
+          from collections import Counter
+          from pathlib import PurePosixPath
           badging_path, permissions_path, signer_path, apk_path = sys.argv[1:]
           badging = open(badging_path, encoding="utf-8", errors="replace").read()
           permissions_text = open(permissions_path, encoding="utf-8", errors="replace").read()
@@ -151,6 +168,7 @@ jobs:
           marker_count = 0
           payload_count = 0
           library_count = 0
+          library_summaries = []
           with zipfile.ZipFile(apk_path) as archive:
               libraries = [i for i in archive.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
               if not libraries:
@@ -158,14 +176,20 @@ jobs:
               library_count = len(libraries)
               for item in libraries:
                   data = archive.read(item)
+                  marker_types = Counter()
+                  paired_end_markers = 0
+                  valid_payloads = 0
                   for match in begin.finditer(data):
                       marker_count += 1
                       label = match.group(1) or b""
                       key_type = label.strip() or b"PRIVATE"
+                      marker_kind = key_type.decode("ascii") if label else "GENERIC"
+                      marker_types[marker_kind] += 1
                       end_tag = b"-----END " + key_type + b" PRIVATE KEY-----" if key_type != b"PRIVATE" else b"-----END PRIVATE KEY-----"
                       end = data.find(end_tag, match.end(), match.end() + 131072)
                       if end < 0:
                           continue
+                      paired_end_markers += 1
                       payload = data[match.end():end].replace(b"\x00", b"")
                       compact = re.sub(rb"\s+", b"", payload)
                       if not compact or not re.fullmatch(rb"[A-Za-z0-9+/=]+", compact):
@@ -176,6 +200,18 @@ jobs:
                           continue
                       if len(decoded) >= 128 and decoded[:1] == b"\x30":
                           payload_count += 1
+                          valid_payloads += 1
+                  library_summaries.append({
+                      "name": PurePosixPath(item.filename).name,
+                      "sha256": hashlib.sha256(data).hexdigest().upper(),
+                      "bytes": len(data),
+                      "marker_types": dict(sorted(marker_types.items())),
+                      "paired_end_markers": paired_end_markers,
+                      "valid_payloads": valid_payloads,
+                  })
+          for summary in library_summaries:
+              safe_types = ",".join(f"{kind}:{count}" for kind, count in summary["marker_types"].items()) or "none"
+              print(f"APK_NATIVE_LIBRARY=PASS; name={summary['name']}; bytes={summary['bytes']}; sha256={summary['sha256']}; pem_begin_marker_types={safe_types}; paired_end_markers={summary['paired_end_markers']}; valid_asn1_payloads={summary['valid_payloads']}")
           if payload_count:
               print(f"PRIVATE_KEY_PEM_PAYLOAD=DETECTED; markers={marker_count}; libraries={library_count}")
               raise SystemExit("Sensitive private-key payload candidate found; contents withheld.")
