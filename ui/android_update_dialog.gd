@@ -48,6 +48,17 @@ func set_primary_enabled(enabled: bool) -> void:
 		_primary.disabled = not enabled
 
 
+func set_download_retry_ready(status_text: String) -> void:
+	_button_action = "download"
+	if _primary != null:
+		_primary.text = "RETRY DOWNLOAD"
+		_primary.disabled = false
+	if _status != null:
+		_status.text = status_text
+	if _progress != null:
+		_progress.value = 0.0
+
+
 func set_download_ready(_version_name: String) -> void:
 	_button_action = "install"
 	_primary.text = "INSTALL UPDATE"

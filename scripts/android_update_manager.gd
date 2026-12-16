@@ -126,7 +126,8 @@ func _start_download() -> void:
 	_download_attempted = true
 	var update_directory := String(_bridge.getUpdateDirectoryPath())
 	if update_directory.is_empty() or DirAccess.make_dir_recursive_absolute(update_directory) != OK:
-		_dialog.set_status("Unable to prepare private update storage.")
+		_download_attempted = false
+		_dialog.set_download_retry_ready("Unable to prepare private update storage. Tap to retry.")
 		return
 	_download_path = update_directory.path_join("quest-update.apk")
 	var partial_path := update_directory.path_join("quest-update.apk.part")
@@ -149,8 +150,8 @@ func _start_download() -> void:
 	if error != OK:
 		_finish_request()
 		_remove_file_if_present(partial_path)
-		_dialog.set_primary_enabled(false)
-		_dialog.set_status("Download could not start. No update was installed.")
+		_download_attempted = false
+		_dialog.set_download_retry_ready("Download could not start. Tap to try again. No update was installed.")
 		return
 	_install_poll.start()
 
@@ -166,8 +167,8 @@ func _on_apk_download_completed(result: int, response_code: int, _headers: Packe
 	_dialog.set_primary_enabled(true)
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200 or not FileAccess.file_exists(partial_path):
 		_remove_file_if_present(partial_path)
-		_dialog.set_primary_enabled(false)
-		_dialog.set_status("Download failed. No automatic retry was started.")
+		_download_attempted = false
+		_dialog.set_download_retry_ready("Download failed. Check your connection and tap to retry. No automatic retry was started.")
 		return
 	var integrity: Dictionary = MANIFEST_VALIDATOR.validate_downloaded_file(
 		partial_path,

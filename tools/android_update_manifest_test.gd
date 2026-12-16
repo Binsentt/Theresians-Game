@@ -139,6 +139,13 @@ func _test_update_dialog() -> void:
 	_assert_dialog("shows Android's per-app installation permission step", dialog._primary.text == "ALLOW INSTALL")
 	dialog.set_primary_enabled(false)
 	_assert_dialog("allows duplicate actions to be disabled", dialog._primary.disabled)
+	dialog.set_download_retry_ready("Download failed. Tap to retry.")
+	_assert_dialog(
+		"offers a user-triggered retry after a transient failure",
+		dialog._primary.text == "RETRY DOWNLOAD" and not dialog._primary.disabled and dialog._status.text.contains("Tap to retry") and is_zero_approx(dialog._progress.value)
+	)
+	dialog.set_primary_enabled(false)
+	_assert_dialog("allows retry action to be guarded while a download is active", dialog._primary.disabled)
 	var original_size := root.size
 	for viewport_size in [Vector2i(640, 360), Vector2i(800, 360), Vector2i(854, 480), Vector2i(1280, 720), Vector2i(1920, 1080)]:
 		root.size = viewport_size
