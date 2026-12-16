@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - ios-release
+      - android-release
   workflow_call:
     inputs:
       test_ref:
@@ -48,6 +49,16 @@ jobs:
         with:
           ref: ${{ env.GODOT_TEST_REF }}
           fetch-depth: 2
+
+      - name: Run Android updater UI harness unit tests when present
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f tools/test_android_updater_ui_acceptance.py ]]; then
+            python3 -m unittest tools.test_android_updater_ui_acceptance -v
+          else
+            echo "No Android updater UI harness unit tests in this candidate; skipped."
+          fi
 
       - name: Validate and record tested commit
         shell: bash
