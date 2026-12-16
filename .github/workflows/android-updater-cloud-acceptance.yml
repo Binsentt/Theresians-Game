@@ -1,0 +1,163 @@
+name: Android Updater Cloud UI Acceptance
+run-name: Android in-game updater acceptance — v39/v40 to v41
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  preflight:
+    name: Verify the authorized public v41 target
+    runs-on: ubuntu-24.04
+    outputs:
+      release_ready: ${{ steps.verify.outputs.release_ready }}
+      manifest_sha256: ${{ steps.verify.outputs.manifest_sha256 }}
+    steps:
+      - name: Check the public latest release and updater manifest
+        id: verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: android-v0.0.41-internal
+          TARGET_SOURCE: f9058d2ce177c2b333b9fc719ecb20bf7082df21
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TARGET_TAG")"
+          latest_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
+          python3 - "$release_json" "$latest_json" "$TARGET_TAG" "$TARGET_SOURCE" <<'PY'
+          import json, sys
+          release, latest = map(json.loads, sys.argv[1:3])
+          tag, source = sys.argv[3:5]
+          if release.get("draft") or release.get("prerelease"):
+              raise SystemExit("The v41 target is not a published stable release.")
+          if release.get("tag_name") != tag or latest.get("tag_name") != tag:
+              raise SystemExit("The public latest release is not the explicitly approved v41 tag.")
+          if release.get("target_commitish") != source:
+              raise SystemExit("The v41 release does not target the pinned source commit.")
+          PY
+          curl --fail --location --silent --show-error \
+            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/android-update-manifest.json" \
+            -o "$RUNNER_TEMP/android-update-manifest.json"
+          python3 - "$RUNNER_TEMP/android-update-manifest.json" "$TARGET_TAG" <<'PY'
+          import json, re, sys
+          manifest = json.load(open(sys.argv[1], encoding="utf-8"))
+          tag = sys.argv[2]
+          expected_prefix = f"https://github.com/Binsentt/Theresians-Game/releases/download/{tag}/"
+          if manifest.get("package_id") != "com.theresiansquest.game":
+              raise SystemExit("Unexpected package ID.")
+          if manifest.get("version_code") != 41 or manifest.get("minimum_supported_version_code") != 36:
+              raise SystemExit("Unexpected version or minimum bootstrap version.")
+          if manifest.get("signer_sha256") != "37359EDC6F244EFE542BEF773BE3B88CCD5D5D2C04E3AD2E42ECE5940FF84CE5":
+              raise SystemExit("Unexpected signer.")
+          if not str(manifest.get("download_url", "")).startswith(expected_prefix):
+              raise SystemExit("The latest manifest is not bound to the v41 tag.")
+          if not re.fullmatch(r"[A-F0-9]{64}", str(manifest.get("sha256", ""))):
+              raise SystemExit("Invalid manifest APK checksum.")
+          PY
+          manifest_sha256="$(sha256sum "$RUNNER_TEMP/android-update-manifest.json" | awk '{print toupper($1)}')"
+          echo "release_ready=true" >> "$GITHUB_OUTPUT"
+          echo "manifest_sha256=$manifest_sha256" >> "$GITHUB_OUTPUT"
+          echo "Public latest is the explicitly authorized v41 candidate."
+
+  in-game-update:
+    name: Virtual Android baseline v${{ matrix.baseline.version }}
+    needs: preflight
+    if: needs.preflight.outputs.release_ready == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline:
+          - version: 39
+            run_id: 49697729874
+            source: d2350025c0182dbe902ff969c018b749ba8ae18e
+          - version: 40
+            run_id: 49704009517
+            source: d2350025c0182dbe902ff969c018b749ba8ae18e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the UI harness
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Download the exact v${{ matrix.baseline.version }} bootstrap artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TheresiansQuest-Android-Internal-d2350025c0182dbe902ff969c018b749ba8ae18e
+          run-id: ${{ matrix.baseline.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/bootstrap
+
+      - name: Download the exact v41 candidate artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TheresiansQuest-Android-Internal-f9058d2ce177c2b333b9fc719ecb20bf7082df21
+          run-id: 49714966895
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/target-v41
+
+      - name: Install OCR and Android verification tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr
+          sdkmanager "platform-tools" "build-tools;35.0.1" >/dev/null
+          echo "$ANDROID_HOME/build-tools/35.0.1" >> "$GITHUB_PATH"
+
+      - name: Verify signed APK artifacts and manifests
+        shell: bash
+        env:
+          BASELINE_VERSION: ${{ matrix.baseline.version }}
+          BASELINE_SOURCE: ${{ matrix.baseline.source }}
+          TARGET_SOURCE: f9058d2ce177c2b333b9fc719ecb20bf7082df21
+          PUBLIC_MANIFEST_SHA256: ${{ needs.preflight.outputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 tools/android_updater_ui_acceptance.py verify-artifacts \
+            --baseline-dir "$RUNNER_TEMP/bootstrap" \
+            --target-dir "$RUNNER_TEMP/target-v41" \
+            --baseline-version "$BASELINE_VERSION" \
+            --baseline-source "$BASELINE_SOURCE" \
+            --target-version 41 \
+            --target-source "$TARGET_SOURCE" \
+            --tag android-v0.0.41-internal \
+            --public-manifest-sha256 "$PUBLIC_MANIFEST_SHA256"
+
+      - name: Run the actual game updater on a virtual device
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          BASELINE_VERSION: ${{ matrix.baseline.version }}
+          BASELINE_SOURCE: ${{ matrix.baseline.source }}
+          TARGET_VERSION: "41"
+          RELEASE_TAG: android-v0.0.41-internal
+          EVIDENCE_DIR: ${{ runner.temp }}/android-updater-ui-evidence-v${{ matrix.baseline.version }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            python3 tools/android_updater_ui_acceptance.py accept \
+              --baseline-dir "$RUNNER_TEMP/bootstrap" \
+              --baseline-version "$BASELINE_VERSION" \
+              --baseline-source "$BASELINE_SOURCE" \
+              --target-dir "$RUNNER_TEMP/target-v41" \
+              --target-version "$TARGET_VERSION" \
+              --tag "$RELEASE_TAG" \
+              --evidence-dir "$EVIDENCE_DIR"
+
+      - name: Preserve sanitized emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-updater-ui-v${{ matrix.baseline.version }}-to-v41-${{ github.run_id }}
+          path: ${{ runner.temp }}/android-updater-ui-evidence-v${{ matrix.baseline.version }}
+          if-no-files-found: warn
+          retention-days: 14

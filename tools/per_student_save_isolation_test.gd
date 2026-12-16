@@ -42,6 +42,7 @@ func _run() -> void:
 
 	GameState.student_id = STUDENT_A
 	GameState.parent_id = PARENT_A
+	_assert(GameState.establish_verified_player_session(STUDENT_A, PARENT_A), "Student A establishes the verified Load Game session")
 	_assert(_paths(GameState.list_saves()) == [A_NEW, A_OLD], "Student A sees only Student A saves, newest first")
 	_assert(GameState.peek_save_data(B_ONLY).is_empty(), "Student A cannot inspect Student B save by direct path")
 	var before_cross_load := GameState.student_id
@@ -59,6 +60,13 @@ func _run() -> void:
 	get_tree().current_scene = load_scene
 	await get_tree().process_frame
 	await get_tree().process_frame
+	var load_picker := load_scene.get_node_or_null("LoadGameWorldPicker")
+	var select_world_button := load_picker.get_node_or_null("OverlayLayer/OverlayRoot/SelectWorldButton") as Button if load_picker != null else null
+	_assert(select_world_button != null, "Load Game requires selecting a world before displaying saves")
+	if select_world_button != null:
+		select_world_button.pressed.emit()
+		await get_tree().process_frame
+		await get_tree().process_frame
 	load_scene.call("_on_delete_all_requested")
 	load_scene.call("_on_delete_all_confirmed")
 	await get_tree().process_frame
@@ -67,12 +75,13 @@ func _run() -> void:
 	_assert(FileAccess.file_exists(B_ONLY), "Delete All preserves another Student's save")
 	_assert(FileAccess.file_exists(OWNERLESS_LEGACY), "Delete All preserves ownerless legacy data")
 	var empty_label := load_scene.get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/EmptyLabel") as Label
-	_assert(empty_label != null and empty_label.visible and empty_label.text == "No saved games for this Student yet.", "Delete All refreshes Student A to the empty state")
+	_assert(empty_label != null and empty_label.visible and empty_label.text == "No saved games in Oakleaf Village.", "Delete All refreshes Student A to the empty state")
 	load_scene.queue_free()
 	await get_tree().process_frame
 
 	GameState.student_id = STUDENT_B
 	GameState.parent_id = PARENT_B
+	_assert(GameState.establish_verified_player_session(STUDENT_B, PARENT_B), "Student B establishes a new verified session before save operations")
 	_assert(_paths(GameState.list_saves()) == [B_ONLY], "Student B sees only Student B save")
 	_assert(GameState.delete_save(B_ONLY), "Student B can delete Student B save")
 	_assert(not FileAccess.file_exists(B_ONLY), "Owned individual delete removes only Student B save")
