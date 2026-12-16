@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   audit-and-update-smoke:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
       - name: Download v39 artifact
@@ -48,7 +48,7 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" --install "build-tools;35.0.1" "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
+          "$SDKMANAGER" --install "build-tools;35.0.1" "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;arm64-v8a" >/dev/null
       - name: Audit payload hashes, package, signer, ABI, and secret patterns
         shell: bash
         env:
@@ -150,14 +150,26 @@ jobs:
           export ANDROID_HOME="$SDK_ROOT"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$PATH"
-          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n QuestCloudApi35 -k 'system-images;android-35;google_apis;x86_64' --device pixel_5
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n QuestCloudApi35 -k 'system-images;android-35;google_apis;arm64-v8a' --device pixel_5
           "$ANDROID_HOME/emulator/emulator" -avd QuestCloudApi35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 120 adb wait-for-device
+          if ! timeout 120 adb wait-for-device; then
+            echo "EMULATOR_ADB_CONNECT=FAIL"
+            tail -n 120 "$RUNNER_TEMP/emulator.log" >&2 || true
+            ps -ef | grep '[e]mulator' >&2 || true
+            exit 1
+          fi
+          booted=0
           for i in $(seq 1 60); do
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then booted=1; break; fi
             sleep 5
           done
-          if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" != "1" ]; then tail -n 80 "$RUNNER_TEMP/emulator.log" >&2; exit 1; fi
+          if [ "$booted" != "1" ]; then
+            echo "EMULATOR_BOOT=FAIL"
+            tail -n 120 "$RUNNER_TEMP/emulator.log" >&2 || true
+            adb devices -l >&2 || true
+            exit 1
+          fi
+          echo "EMULATOR_BOOT=PASS"
           APK39="$(find artifacts/v39 -maxdepth 2 -type f -name '*.apk' -print -quit)"
           APK40="$(find artifacts/v40 -maxdepth 2 -type f -name '*.apk' -print -quit)"
           APK41="$(find artifacts/v41 -maxdepth 2 -type f -name '*.apk' -print -quit)"
@@ -166,7 +178,11 @@ jobs:
           sleep 8
           adb shell pidof "$PACKAGE_ID" >/dev/null
           adb root
-          timeout 120 adb wait-for-device
+          if ! timeout 120 adb wait-for-device; then
+            echo "EMULATOR_ADB_AFTER_ROOT=FAIL"
+            tail -n 120 "$RUNNER_TEMP/emulator.log" >&2 || true
+            exit 1
+          fi
           UID="$(adb shell stat -c '%u' "/data/user/0/$PACKAGE_ID" | tr -d '\r')"
           [ -n "$UID" ]
           adb shell "mkdir -p /data/user/0/$PACKAGE_ID/files; printf '%s\\n' 'synthetic-cloud-update-marker-v39' > /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker; chown $UID:$UID /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker; restorecon /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker"
