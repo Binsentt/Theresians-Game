@@ -200,9 +200,9 @@ jobs:
             tail -n 120 "$RUNNER_TEMP/emulator.log" >&2 || true
             exit 1
           fi
-          UID="$(adb shell stat -c '%u' "/data/user/0/$PACKAGE_ID" | tr -d '\r')"
-          [ -n "$UID" ]
-          adb shell "mkdir -p /data/user/0/$PACKAGE_ID/files; printf '%s\\n' 'synthetic-cloud-update-marker-v39' > /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker; chown $UID:$UID /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker; restorecon /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker"
+          APP_UID="$(adb shell stat -c '%u' "/data/user/0/$PACKAGE_ID" | tr -d '\r')"
+          [ -n "$APP_UID" ]
+          adb shell "mkdir -p /data/user/0/$PACKAGE_ID/files; printf '%s\\n' 'synthetic-cloud-update-marker-v39' > /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker; chown $APP_UID:$APP_UID /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker; restorecon /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker"
           adb install -r "$APK40"
           adb shell "grep -qx 'synthetic-cloud-update-marker-v39' /data/user/0/$PACKAGE_ID/files/.qa-cloud-update-marker"
           adb shell dumpsys package "$PACKAGE_ID" | grep -E 'versionCode=40([[:space:]]|$)'
