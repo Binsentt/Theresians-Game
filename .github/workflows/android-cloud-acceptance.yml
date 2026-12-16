@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   audit-and-update-smoke:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Download v39 artifact
@@ -48,7 +48,7 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" --install "build-tools;35.0.1" "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;arm64-v8a" >/dev/null
+          "$SDKMANAGER" --install "build-tools;35.0.1" "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
       - name: Audit payload hashes, package, signer, ABI, and secret patterns
         shell: bash
         env:
@@ -150,13 +150,18 @@ jobs:
           export ANDROID_HOME="$SDK_ROOT"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$PATH"
-          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n QuestCloudApi35 -k 'system-images;android-35;google_apis;arm64-v8a' --device pixel_5
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n QuestCloudApi35 -k 'system-images;android-35;google_apis;x86_64' --device pixel_5
           "$ANDROID_HOME/emulator/emulator" -avd QuestCloudApi35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          if ! timeout 120 adb wait-for-device; then
-            echo "EMULATOR_ADB_CONNECT=FAIL"
-            tail -n 120 "$RUNNER_TEMP/emulator.log" >&2 || true
+          set +e
+          timeout 120 adb wait-for-device
+          adb_wait_status=$?
+          set -e
+          if [ "$adb_wait_status" -ne 0 ]; then
+            echo "EMULATOR_ADB_CONNECT=FAIL; exit=$adb_wait_status"
+            adb devices -l >&2 || true
+            tail -n 160 "$RUNNER_TEMP/emulator.log" >&2 || true
             ps -ef | grep '[e]mulator' >&2 || true
-            exit 1
+            exit "$adb_wait_status"
           fi
           booted=0
           for i in $(seq 1 60); do
