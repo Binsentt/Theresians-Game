@@ -15,12 +15,12 @@ An owner with repository administration access must activate a ruleset for `andr
 - Require conversation resolution.
 - Require both exact checks:
   - `Android Updater Validation / Godot updater tests and native plugin build`
-  - `Godot Runtime Regression / Godot 4.6.1 headless runtime suite`
+  - `Android Release Runtime Validation / Godot 4.6.1 headless runtime suite`
 - Require the branch to be up to date.
 - Block force pushes and branch deletion.
 - Configure no bypass actors for routine release changes.
 
-Select the check contexts exactly as GitHub displays them after the first successful PR to `android-release`; do not guess a context name. The GitHub connection available for this task can read repository rulesets but cannot write them. The repository currently has no active `android-release` rule. The admin action is in **Settings → Rules → Rulesets**.
+Select the check contexts exactly as GitHub displays them after the first successful PR to `android-release`; do not guess a context name. The shared Godot Runtime Regression workflow keeps its existing main/iOS branch policy; an Android-only caller runs it for android-release PRs. The GitHub connection available for this task can read repository rulesets but cannot write them. The repository currently has no active `android-release` rule. The admin action is in **Settings → Rules → Rulesets**.
 
 The Android signing secrets and `ANDROID_INTERNAL_VERSION_BASE` remain unchanged. Do not expose signing material to PRs.
 
