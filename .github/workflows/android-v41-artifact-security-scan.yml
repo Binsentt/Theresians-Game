@@ -2,6 +2,11 @@ name: Android v41 Artifact Security Scan
 run-name: Isolated v41 ZIP and APK malware scan
 
 on:
+  push:
+    branches:
+      - codex/android-updater-ui-acceptance-20261216
+    paths:
+      - ".github/workflows/android-v41-artifact-security-scan.yml"
   pull_request:
     branches:
       - main
@@ -15,7 +20,7 @@ permissions:
 
 jobs:
   scan:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
