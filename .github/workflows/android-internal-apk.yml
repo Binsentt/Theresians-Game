@@ -281,9 +281,8 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$KEYSTORE_PATH"
           export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$ANDROID_INTERNAL_DEBUG_KEY_ALIAS"
           export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$ANDROID_INTERNAL_DEBUG_KEY_PASSWORD"
-          "$GODOT_BIN" --headless --path "$CI_PROJECT" --editor --install-android-build-template --quit
           apk_path="$ARTIFACT_DIR/TheresiansQuest-Android-Internal-${VERSION_CODE}.apk"
-          "$GODOT_BIN" --headless --path "$CI_PROJECT" --export-release "$ANDROID_PRESET" "$apk_path"
+          "$GODOT_BIN" --headless --path "$CI_PROJECT" --install-android-build-template --export-release "$ANDROID_PRESET" "$apk_path"
           test -s "$apk_path"
           echo "APK_PATH=$apk_path" >> "$GITHUB_ENV"
 
