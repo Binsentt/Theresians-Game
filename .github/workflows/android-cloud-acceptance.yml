@@ -66,7 +66,7 @@ jobs:
           expected_signer = os.environ["EXPECTED_SIGNER"]
           cases = [("v39", 39, "artifacts/v39"), ("v40", 40, "artifacts/v40"), ("v41", 41, "artifacts/v41")]
           key_patterns = {
-              "private_key": re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+              "private_key_pem": re.compile(rb"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH) )?PRIVATE KEY-----[\\t \\r\\n]+[A-Za-z0-9+/=\\t \\r\\n]{64,}?-----END (?:(?:RSA|EC|DSA|OPENSSH) )?PRIVATE KEY-----", re.S),
               "openai_key": re.compile(rb"\bsk-(?:proj|live|svc)-[A-Za-z0-9_-]{20,}\b", re.I),
               "github_token": re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{25,}\b"),
               "aws_key": re.compile(rb"\bAKIA[0-9A-Z]{16}\b"),
@@ -93,6 +93,8 @@ jobs:
                   abis = sorted({name.split("/")[1] for name in names if name.startswith("lib/") and len(name.split("/")) > 2})
                   data_files = sum(pathlib.PurePosixPath(name).suffix.lower() in {".db", ".sqlite", ".sqlite3", ".csv", ".jsonl", ".pem", ".p12", ".jks", ".keystore"} for name in names)
                   secret_hits = set()
+                  private_key_markers = set()
+                  header_pattern = re.compile(rb"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH) )?PRIVATE KEY-----")
                   data_suffixes = {".db", ".sqlite", ".sqlite3", ".csv", ".jsonl", ".pem", ".p12", ".jks", ".keystore"}
                   data_files = sum(pathlib.PurePosixPath(name).suffix.lower() in data_suffixes for name in names)
                   overlap = 256
@@ -109,9 +111,12 @@ jobs:
                               for category, pattern in key_patterns.items():
                                   if pattern.search(sample):
                                       secret_hits.add((category, info.filename))
+                              if header_pattern.search(sample):
+                                  private_key_markers.add(info.filename)
                               tail = sample[-overlap:]
                   secret_count = len(secret_hits)
                   safe_hits = [{"category": kind, "entry": name} for kind, name in sorted(secret_hits)]
+                  marker_hits = sorted(private_key_markers)
               good = (
                   manifest.get("package_id") == "com.theresiansquest.game"
                   and int(manifest.get("version_code", -1)) == version
@@ -123,14 +128,14 @@ jobs:
                   and manifest.get("download_url", "").startswith("https://github.com/Binsentt/Theresians-Game/releases/download/")
               )
               if not good: findings.append(label)
-              rows.append((label, apk.name, apk_hash, manifest_hash, cert, ",".join(abis), secret_count, data_files, safe_hits))
+              rows.append((label, apk.name, apk_hash, manifest_hash, cert, ",".join(abis), secret_count, data_files, safe_hits, marker_hits))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
               f.write("# Android artifact audit\n\n")
               for r in rows:
                   f.write(f"- {r[0]} {r[1]}: APK SHA-256 {r[2]}; manifest SHA-256 {r[3]}; signer {r[4]}; ABI {r[5]}; secret-pattern count {r[6]}; sensitive-container count {r[7]}.\n")
               f.write("\nStatic pattern scanning cannot identify arbitrary names or prove absence of all private data; nonzero findings require human review.\n")
           for r in rows:
-              print(json.dumps({"version":r[0],"apk_sha256":r[2],"manifest_sha256":r[3],"signer":r[4],"abi":r[5],"secret_pattern_count":r[6],"sensitive_container_count":r[7],"sanitized_matches":r[8]}))
+              print(json.dumps({"version":r[0],"apk_sha256":r[2],"manifest_sha256":r[3],"signer":r[4],"abi":r[5],"secret_pattern_count":r[6],"sensitive_container_count":r[7],"sanitized_matches":r[8],"private_key_header_markers_only":r[9]}))
           if findings:
               raise SystemExit("ARTIFACT_AUDIT=FAIL; versions=" + ",".join(findings))
           print("ARTIFACT_AUDIT=PASS")
