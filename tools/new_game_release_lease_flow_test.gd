@@ -155,7 +155,7 @@ func _open_name_grade_step() -> Node:
 
 
 func _select_starting_world(wizard: Node) -> void:
-	var carousel := wizard.get_node_or_null("NewGameWorldMapCarousel")
+	var carousel := current_scene.get_node_or_null("NewGameWorldMapCarousel")
 	_assert(carousel != null, "Start opens the world-map selection before a playtime lease")
 	if carousel == null:
 		return
