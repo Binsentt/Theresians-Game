@@ -154,6 +154,15 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n QuestCloudApi35 -k 'system-images;android-35;google_apis;x86_64' --device pixel_5 -p "$ANDROID_AVD_HOME/QuestCloudApi35.avd"
           test -s "$ANDROID_AVD_HOME/QuestCloudApi35.ini"
+          if [ -e /dev/kvm ]; then
+            sudo chown "$(id -un)" /dev/kvm
+            sudo chmod 600 /dev/kvm
+            test -r /dev/kvm && test -w /dev/kvm
+            echo "EMULATOR_KVM_ACCESS=PASS"
+          else
+            echo "EMULATOR_KVM_DEVICE=UNAVAILABLE" >&2
+            exit 1
+          fi
           "$ANDROID_HOME/emulator/emulator" -avd QuestCloudApi35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
           set +e
           timeout 120 adb wait-for-device
