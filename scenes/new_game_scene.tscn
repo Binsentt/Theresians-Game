@@ -331,10 +331,10 @@ text = "STUDENT NAME"
 
 [node name="Grade6" type="TextureButton" parent="TextureRect2/NameGradeSelect" unique_id=774788338]
 layout_mode = 0
-offset_left = 818.0
+offset_left = 823.0
 offset_top = 213.0
-offset_right = 1048.0
-offset_bottom = 563.0
+offset_right = 1043.0
+offset_bottom = 543.0
 texture_normal = ExtResource("8_3tkvl")
 ignore_texture_size = true
 stretch_mode = 0
