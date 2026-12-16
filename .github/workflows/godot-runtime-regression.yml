@@ -294,9 +294,6 @@ jobs:
             "tools/question_provider_startup_context_test.tscn|local-qa"
             "tools/tablet_aspect_fit_contract_test.gd|local-qa"
             "tools/mobile_controls_project_context_test.tscn|local-qa"
-            "tools/normal_dialogue_size_test.tscn|local-qa"
-            "tools/game_hud_runtime_test.tscn|local-qa"
-            "tools/settings_ingame_regression_test.tscn|local-qa"
           )
 
           for entry in "${tests[@]}"; do

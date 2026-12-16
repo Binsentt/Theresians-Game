@@ -65,7 +65,7 @@ func _check_grade_six_button_bounds() -> void:
 	)
 	_expect(button_rect.position.x >= 0.0 and button_rect.position.y >= 0.0, "Grade 6 control begins inside the design canvas.")
 	_expect(button_rect.end.x <= DESIGN_SIZE.x and button_rect.end.y <= DESIGN_SIZE.y, "Grade 6 control stays inside the 1215×545 design canvas.")
-	_expect(is_equal_approx(button_rect.size, Vector2(220.0, 330.0)), "Grade 6 portrait button uses the bounded 220×330 rectangle.")
+	_expect(button_rect.size.is_equal_approx(Vector2(220.0, 330.0)), "Grade 6 portrait button uses the bounded 220×330 rectangle.")
 	var texture_size := grade_six.texture_normal.get_size() if grade_six.texture_normal != null else Vector2.ZERO
 	_expect(texture_size.x > 0.0 and is_equal_approx(button_rect.size.x / button_rect.size.y, texture_size.x / texture_size.y), "Grade 6 portrait art is scaled without aspect distortion.")
 	instance.free()
