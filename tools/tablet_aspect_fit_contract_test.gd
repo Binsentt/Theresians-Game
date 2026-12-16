@@ -42,6 +42,7 @@ func _run() -> void:
 	if failures.is_empty():
 		print("TABLET_ASPECT_FIT_CONTRACT_TEST PASSED cases=%d" % TARGET_VIEWPORTS.size())
 		quit(0)
+		return
 	for failure in failures:
 		push_error(failure)
 	print("TABLET_ASPECT_FIT_CONTRACT_TEST FAILED failures=%d" % failures.size())
