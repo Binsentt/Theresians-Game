@@ -192,19 +192,51 @@ func _test_load_game_list_shows_manual_slots() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var saves_container := load_scene.get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/ScrollContainer/SavesContainer") as VBoxContainer
-	_assert(saves_container != null and saves_container.get_child_count() == 3, "Load Game renders only the three manual saves, not the hidden checkpoint")
-	if saves_container != null and saves_container.get_child_count() == 3:
-		for index in range(3):
-			var entry := saves_container.get_child(index) as Control
+	for world_index in range(3):
+		if world_index > 0:
+			var change_world_button := load_scene.get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/Footer/ChangeWorldButton") as Button
+			_assert(change_world_button != null and change_world_button.visible, "The selected-world save list offers a Change World action")
+			if change_world_button != null:
+				change_world_button.pressed.emit()
+				await get_tree().process_frame
+		await _select_load_world(load_scene, world_index)
+		_assert(saves_container != null and saves_container.get_child_count() == 1, "Each selected world renders its manual save without the hidden checkpoint")
+		if saves_container != null and saves_container.get_child_count() == 1:
+			var entry := saves_container.get_child(0) as Control
+			_assert(String(entry.get("save_path")) == _manual_paths_a[world_index], "World %d shows only its matching manual save" % (world_index + 1))
 			var caption := entry.get_node_or_null("MarginContainer/Content/SlotBadge/BadgeContent/SlotCaption") as Label
 			var number := entry.get_node_or_null("MarginContainer/Content/SlotBadge/BadgeContent/SlotNumber") as Label
-			_assert(caption != null and caption.text == "SAVE", "Manual slot caption %d is SAVE" % (index + 1))
-			_assert(number != null and number.text == str(index + 1), "Manual slot is labeled SAVE %d in per-Student order" % (index + 1))
+			_assert(caption != null and caption.text == "SAVE", "Manual slot caption %d is SAVE" % (world_index + 1))
+			_assert(number != null and number.text == str(world_index + 1), "Manual slot retains its per-Student sequence number %d" % (world_index + 1))
 			var load_button := entry.get_node_or_null("MarginContainer/Content/Actions/LoadButton") as Button
 			var delete_button := entry.get_node_or_null("MarginContainer/Content/Actions/DeleteButton") as Button
-			_assert(load_button != null and delete_button != null, "Manual save %d keeps its Load and Delete actions" % (index + 1))
+			_assert(load_button != null and delete_button != null, "Manual save %d keeps its Load and Delete actions" % (world_index + 1))
 	load_scene.queue_free()
 	await get_tree().process_frame
+
+
+func _select_load_world(load_scene: Control, target_index: int) -> void:
+	var picker := load_scene.get_node_or_null("LoadGameWorldPicker")
+	_assert(picker != null, "Load Game opens the world picker for the requested world")
+	if picker == null:
+		return
+	var overlay_root := picker.get_node_or_null("OverlayLayer/OverlayRoot")
+	_assert(overlay_root != null, "Load Game world picker exposes its actual navigation controls")
+	if overlay_root == null:
+		return
+	var right_button := overlay_root.get_node_or_null("RightArrow") as Button
+	for _step in range(target_index):
+		_assert(right_button != null and not right_button.disabled, "Next world navigation is available for an unlocked saved world")
+		if right_button == null or right_button.disabled:
+			return
+		right_button.pressed.emit()
+		await get_tree().create_timer(0.25).timeout
+	var select_button := overlay_root.get_node_or_null("SelectWorldButton") as Button
+	_assert(select_button != null and not select_button.disabled, "The selected saved world can be opened")
+	if select_button != null and not select_button.disabled:
+		select_button.pressed.emit()
+		await get_tree().process_frame
+		await get_tree().process_frame
 
 
 func _test_student_isolation() -> void:
@@ -286,8 +318,7 @@ func _test_load_game_badge() -> void:
 
 
 func _set_student(owner_id: String, parent_id: String, student_name: String) -> void:
-	GameState.student_id = owner_id
-	GameState.parent_id = parent_id
+	_assert(GameState.establish_verified_player_session(owner_id, parent_id), "QA Student session is verified before save UI operations")
 	GameState.player_name = student_name
 	GameState.gender = "female"
 	GameState.grade_level = "Grade 2"

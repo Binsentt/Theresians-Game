@@ -92,6 +92,8 @@ func _verify_successful_registration_with_a_real_lease_parser() -> void:
 	var start_button := wizard.get_node("NameGradeSelect/Start") as BaseButton
 	start_button.pressed.emit()
 	await process_frame
+	await _select_starting_world(wizard)
+	await process_frame
 	start_button.pressed.emit()
 	await process_frame
 
@@ -124,6 +126,7 @@ func _verify_failed_lease_stays_on_the_form() -> void:
 	_assert(not (wizard.get_node("NameGradeSelect/NameInput") as LineEdit).editable, "a failed lease does not unlock canonical identity fields")
 	_assert((wizard.get_node("NameGradeSelect/Grade3") as BaseButton).disabled, "a failed lease does not unlock canonical Grade selection")
 	await _press(wizard.get_node("NameGradeSelect/Start") as BaseButton)
+	await _select_starting_world(wizard)
 	await _wait_seconds(0.25)
 	var validation_label := wizard.get_node("ValidationPanel/MarginContainer/ValidationLabel") as Label
 	_assert(wizard.get_node("NameGradeSelect").visible, "a failed lease keeps the user on the Name/Grade form")
@@ -149,6 +152,20 @@ func _open_name_grade_step() -> Node:
 	await _wait_for_transition(wizard)
 	_assert(wizard.get_node("NameGradeSelect").visible, "valid Parent and canonical-profile responses reach the existing Start confirmation")
 	return wizard
+
+
+func _select_starting_world(wizard: Node) -> void:
+	var scene_root := wizard.get_tree().current_scene
+	var carousel := scene_root.get_node_or_null("NewGameWorldMapCarousel") if scene_root != null else null
+	_assert(carousel != null, "Start opens the world-map selection before a playtime lease")
+	if carousel == null:
+		return
+	var select_button := carousel.get_node_or_null("OverlayLayer/OverlayRoot/SelectWorldButton") as Button
+	_assert(select_button != null and not select_button.disabled, "Oakleaf is selectable in the New Game world map")
+	if select_button != null and not select_button.disabled:
+		select_button.pressed.emit()
+		await process_frame
+		await process_frame
 
 
 func _wait_for_transition(wizard: Node) -> void:
