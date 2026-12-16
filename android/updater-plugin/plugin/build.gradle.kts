@@ -18,7 +18,7 @@ android {
 }
 
 dependencies {
-    implementation("org.godotengine:godot:4.6.1.stable")
+    compileOnly("org.godotengine:godot:4.6.1.stable")
 }
 
 val godotAddonDir = rootProject.projectDir.resolve("../../addons/AndroidUpdateBridge/bin")

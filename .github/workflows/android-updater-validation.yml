@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-updater-validation-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-updater-build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   updater-tests:

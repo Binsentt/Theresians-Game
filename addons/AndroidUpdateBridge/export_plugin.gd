@@ -26,5 +26,3 @@ class AndroidUpdateExportPlugin extends EditorExportPlugin:
 		var build_flavor := "debug" if debug else "release"
 		return PackedStringArray(["AndroidUpdateBridge/bin/%s/AndroidUpdateBridge-%s.aar" % [build_flavor, build_flavor]])
 
-	func _get_android_dependencies(_platform, _debug: bool) -> PackedStringArray:
-		return PackedStringArray(["org.godotengine:godot:4.6.1.stable"])

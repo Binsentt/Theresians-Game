@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-internal-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-updater-build-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   GODOT_VERSION: 4.6.1
