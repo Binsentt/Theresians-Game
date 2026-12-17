@@ -35,14 +35,41 @@ func _run() -> void:
 
 func _resize_window(dimensions: Vector2i) -> bool:
 	get_window().size = dimensions
-	await get_tree().create_timer(0.25).timeout
-	await RenderingServer.frame_post_draw
+	if _is_headless_runtime():
+		# Headless Godot has no rendered-frame signal. Process frames so Control
+		# anchors and container geometry can settle without waiting for a draw.
+		await get_tree().process_frame
+		await get_tree().process_frame
+	else:
+		await get_tree().create_timer(0.25).timeout
+		if not await _wait_for_rendered_frame():
+			var no_frame := {"requested": str(dimensions), "actual": str(get_window().size), "reason": "Graphical renderer did not complete a frame after resize."}
+			skipped_viewports.append(no_frame)
+			print("SKIP_VIEWPORT " + JSON.stringify(no_frame))
+			return false
 	if get_window().size != dimensions:
-		var skipped := {"requested": str(dimensions), "actual": str(get_window().size), "reason": "Godot MCP embedded game window refused resize; no responsive-layout claim is made for this size."}
+		var skipped := {"requested": str(dimensions), "actual": str(get_window().size), "reason": "Godot window refused resize; no responsive-layout claim is made for this size."}
 		skipped_viewports.append(skipped)
 		print("SKIP_VIEWPORT " + JSON.stringify(skipped))
 		return false
 	return true
+
+
+func _is_headless_runtime() -> bool:
+	return DisplayServer.get_name() == "headless"
+
+
+func _wait_for_rendered_frame(timeout_ms: int = 1000) -> bool:
+	var rendered := [false]
+	var callback := func() -> void:
+		rendered[0] = true
+	RenderingServer.frame_post_draw.connect(callback, CONNECT_ONE_SHOT)
+	var deadline := Time.get_ticks_msec() + timeout_ms
+	while not rendered[0] and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if not rendered[0] and RenderingServer.frame_post_draw.is_connected(callback):
+		RenderingServer.frame_post_draw.disconnect(callback)
+	return bool(rendered[0])
 
 func _world_dialogue(role: String) -> void:
 	state.start_new_game(PROFILE, false)
@@ -172,5 +199,12 @@ func _timeout_presentation() -> void:
 	_expect(not get_tree().paused and get_tree().current_scene.scene_file_path == "res://scenes/main_menu.tscn", "Timeout real Return click unpauses and reaches Main Menu")
 
 func _capture_ui(label: String) -> void:
-	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png("res://docs/qa/map-ui-%s-%s.png" % [_ui_run_id, label])
+	if _is_headless_runtime():
+		# Layout assertions still run in CI; actual screenshots require a renderer.
+		await get_tree().process_frame
+		print("UI_CAPTURE_SKIPPED=headless label=" + label)
+		return
+	if await _wait_for_rendered_frame():
+		get_viewport().get_texture().get_image().save_png("res://docs/qa/map-ui-%s-%s.png" % [_ui_run_id, label])
+	else:
+		print("UI_CAPTURE_SKIPPED=no-rendered-frame label=" + label)

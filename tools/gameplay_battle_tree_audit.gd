@@ -173,7 +173,12 @@ func _actual_provider_encounter(gender: String, victory: bool = true) -> void:
 		_expect(request.path == "/api/game/questions" and request.params == {"grade": "Grade 1", "difficulty": "Easy"}, gender + ": actual provider keeps the exact Grade + Difficulty API and optional Topic contract")
 
 func _click_control(control: Control) -> void:
-	await RenderingServer.frame_post_draw
+	if DisplayServer.get_name() == "headless":
+		# Headless CI cannot guarantee a rendered-frame signal, especially while
+		# testing a paused modal. A process frame is enough before synthetic input.
+		await get_tree().process_frame
+	else:
+		await RenderingServer.frame_post_draw
 	var position := control.get_global_transform_with_canvas() * (control.size / 2.0)
 	var event_record := {"target": str(control.get_path()), "position": str(position), "pressed": 0}
 	if control is BaseButton:

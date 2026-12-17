@@ -53,14 +53,8 @@ func _obstructs_tutorial(control: Control) -> bool:
 	if not is_instance_valid(_tutorial_panel) or not _tutorial_panel.is_visible_in_tree():
 		return false
 	# Include the margins: their transparent area also intercepts pointer input.
-	# The hidden legacy Next button is not content and must never suppress ACT.
-	# Keep controls clear of every visible tutorial element instead.
-	for child_name in ["NPCImage", "Image", "TextLabel", "Button"]:
+	for child_name in ["NPCImage", "Button"]:
 		var target := _tutorial_panel.get_node(child_name) as Control
-		if not target.is_visible_in_tree():
-			continue
-		if target is TextureRect and (target as TextureRect).texture == null:
-			continue
 		if control.get_global_rect().intersects(target.get_global_rect()):
 			return true
 	return false
