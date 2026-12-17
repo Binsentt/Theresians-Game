@@ -120,7 +120,7 @@ jobs:
             p12_flags=(-legacy)
           fi
           if ! grep -Eiq "Shrouded Keybag|Key bag" "$info_file"; then
-            echo "PRIVATE_KEY_BAG=PRESENT"
+            echo "PRIVATE_KEY_BAG=ABSENT"
             echo "RESULT=PRIVATE_KEY_MISSING"
             exit 1
           fi
@@ -186,7 +186,7 @@ jobs:
           )" || {
             echo "RESULT=PROFILE_PARSE_FAILED"
             exit 1
-          }"
+          }
           printf '%s\n' "$profile_checks"
           if ! grep -q "PROFILE_TEAM_MATCH=TRUE" <<<"$profile_checks" ||
              ! grep -q "PROFILE_BUNDLE_MATCH=TRUE" <<<"$profile_checks"; then
