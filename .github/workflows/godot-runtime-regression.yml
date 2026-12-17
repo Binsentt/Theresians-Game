@@ -224,12 +224,15 @@ jobs:
           log_path, mode, isolated_home, test_path = sys.argv[1:5]
           command = sys.argv[5:]
           env = os.environ.copy()
+          env.pop("BATTLE_UI_CAPTURE_REAL_TIMEOUT", None)
           if mode == "default-startup":
               env.pop("THERESIANS_QA_LOCAL", None)
               env.pop("THERESIANS_PRODUCTION_SMOKE_TEST", None)
           else:
               env.pop("THERESIANS_PRODUCTION_SMOKE_TEST", None)
               env["THERESIANS_QA_LOCAL"] = "1"
+              if mode == "local-qa-real-timeout":
+                  env["BATTLE_UI_CAPTURE_REAL_TIMEOUT"] = "1"
           env["HOME"] = isolated_home
           try:
               with open(log_path, "w") as log:
@@ -295,8 +298,10 @@ jobs:
             "tools/tablet_aspect_fit_contract_test.gd|local-qa"
             "tools/mobile_controls_project_context_test.tscn|local-qa"
             "tools/battle_timer_ui_test.gd|local-qa"
+            "tools/battle_timer_ui_test.gd|local-qa-real-timeout"
             "tools/battle_hud_overlay_test.tscn|local-qa"
             "tools/original_battle_presentation_test.tscn|local-qa"
+            "tools/map_ui_presentation_test.tscn|local-qa"
             "tools/tutorial_layout_lifecycle_test.tscn|local-qa"
           )
 
