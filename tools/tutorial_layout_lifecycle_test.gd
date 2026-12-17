@@ -3,6 +3,7 @@ extends "res://tools/map_ui_presentation_test.gd"
 var tutorial_observations: Array[Dictionary] = []
 
 func _run() -> void:
+	print("TUTORIAL_STAGE=START")
 	# Remove live transports before opening gameplay with isolated fixture state.
 	for autoload_name in ["RemoteSync", "QuestionProvider"]:
 		get_node("/root/" + autoload_name).free()
@@ -15,14 +16,19 @@ func _run() -> void:
 	interactions = get_node("/root/InteractionManager")
 	get_tree().current_scene = null
 	for dimensions in VIEWPORTS:
+		print("TUTORIAL_STAGE=LAYOUT_BEGIN viewport=" + str(dimensions))
 		await _tutorial_layout_at(dimensions)
+		print("TUTORIAL_STAGE=LAYOUT_END viewport=" + str(dimensions))
+	print("TUTORIAL_STAGE=CONTROLLER_LAYOUTS")
 	await _committed_controller_layout()
 	await _committed_controller_layout(true)
 	await _committed_controller_layout(false, true)
 	await _committed_controller_layout(true, false, true)
 	await _committed_controller_layout(false, true, true)
 	for role in ["Civilian", "Teacher", "Bandit"]:
+		print("TUTORIAL_STAGE=WORLD_DIALOGUE_BEGIN role=" + role)
 		await _world_dialogue(role)
+		print("TUTORIAL_STAGE=WORLD_DIALOGUE_END role=" + role)
 	var failed := checks.filter(func(check: Dictionary) -> bool: return not check.passed).size()
 	var result := {"passed":checks.size() - failed, "failed":failed, "checks":checks,
 		"tutorial":tutorial_observations, "world":observed, "pointer_events":pointer_events,
@@ -34,9 +40,13 @@ func _run() -> void:
 	get_tree().quit(1 if failed else 0)
 
 func _tutorial_layout_at(dimensions: Vector2i) -> void:
+	print("TUTORIAL_STAGE=RESIZE_BEGIN viewport=" + str(dimensions))
 	await _resize_window(dimensions)
+	print("TUTORIAL_STAGE=RESIZE_END viewport=" + str(dimensions))
 	state.start_new_game(PROFILE, false)
+	print("TUTORIAL_STAGE=LOAD_HOUSE_BEGIN")
 	var scene := await _load(HOUSE)
+	print("TUTORIAL_STAGE=LOAD_HOUSE_END path=" + str(scene.scene_file_path if scene != null else "null"))
 	var teacher := scene.get_node("NPCTeacher")
 	teacher.set_physics_process(false)
 	var player := get_tree().get_first_node_in_group("player_character") as Node2D
