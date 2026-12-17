@@ -114,8 +114,14 @@ func _run() -> void:
 		_finish()
 		return
 	await get_tree().process_frame
-	var rendered_frame := await _wait_for_rendered_frame()
-	_expect(rendered_frame, "runtime renderer completes a frame after the battle question is ready")
+	var rendered_frame := false
+	if DisplayServer.get_name() == "headless":
+		# CI validates the live scene and layout state, but the headless driver
+		# cannot emit frame_post_draw or produce a meaningful screenshot.
+		print("OVERLAY_RENDER_CAPTURE=SKIPPED headless runtime state verified")
+	else:
+		rendered_frame = await _wait_for_rendered_frame()
+		_expect(rendered_frame, "graphical runtime renderer completes a frame after the battle question is ready")
 	print("OVERLAY_STAGE=QUESTION_READY rendered=" + str(rendered_frame))
 
 	var timer := battle.get_node_or_null("CanvasLayer/QuestionTimerPanel") as Control
@@ -173,11 +179,17 @@ func _question_is_visibly_ready(battle: Node) -> bool:
 
 
 func _wait_for_rendered_frame(timeout_ms: int = 3000) -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false
 	var rendered := [false]
-	RenderingServer.frame_post_draw.connect(func() -> void: rendered[0] = true, CONNECT_ONE_SHOT)
+	var callback := func() -> void:
+		rendered[0] = true
+	RenderingServer.frame_post_draw.connect(callback, CONNECT_ONE_SHOT)
 	var deadline := Time.get_ticks_msec() + timeout_ms
 	while not rendered[0] and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+	if not rendered[0] and RenderingServer.frame_post_draw.is_connected(callback):
+		RenderingServer.frame_post_draw.disconnect(callback)
 	return bool(rendered[0])
 
 
