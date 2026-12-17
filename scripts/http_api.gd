@@ -8,6 +8,7 @@ const QA_LOCAL_PROFILE_PATH := "res://Data/api_config.qa_local.json"
 const PRODUCTION_SMOKE_TEST_ENVIRONMENT := "THERESIANS_PRODUCTION_SMOKE_TEST"
 const QA_LOCAL_ENVIRONMENT_VARIABLE := "THERESIANS_QA_LOCAL"
 const DEFAULT_LOCAL_QA_URL := "http://127.0.0.1:5000"
+const MAX_RETRY_AFTER_SECONDS := 3600
 var base_url: String = ""
 var default_timeout_ms: int = 10000
 var production_qa_mode := false
@@ -333,6 +334,7 @@ func request_get(path: String, params: Dictionary = {}, timeout_ms: int = -1) ->
 	var args = await http.request_completed
 	# args: result, response_code, headers, body
 	var response_code: int = int(args[1]) if args.size() > 1 else 0
+	var response_headers: PackedStringArray = args[2] if args.size() > 2 else PackedStringArray()
 	var raw_body = args[3] if args.size() > 3 else null
 	var body_text := ""
 	if raw_body != null:
@@ -349,7 +351,12 @@ func request_get(path: String, params: Dictionary = {}, timeout_ms: int = -1) ->
 		var request_result := int(args[0]) if not args.is_empty() else -1
 		print("PROFILE CHECK RESPONSE: pid=" + str(OS.get_process_id()) + " " + JSON.stringify(profile_check_diagnostic(request_result, response_code, parsed)))
 	http.queue_free()
-	return {"ok": true, "status": response_code, "body": parsed}
+	return {
+		"ok": true,
+		"status": response_code,
+		"body": parsed,
+		"retry_after_seconds": _parse_retry_after_seconds(response_headers),
+	}
 
 
 func profile_check_diagnostic(result_code: int, response_code: int, response: Dictionary) -> Dictionary:
@@ -375,6 +382,7 @@ func request_post(path: String, payload: Dictionary, timeout_ms: int = -1) -> Di
 		return {"ok": false, "error": str(err)}
 	var args = await http.request_completed
 	var response_code: int = int(args[1]) if args.size() > 1 else 0
+	var response_headers: PackedStringArray = args[2] if args.size() > 2 else PackedStringArray()
 	var raw_body = args[3] if args.size() > 3 else null
 	var body_text := ""
 	if raw_body != null:
@@ -388,4 +396,33 @@ func request_post(path: String, payload: Dictionary, timeout_ms: int = -1) -> Di
 		if typeof(parsed_body) == TYPE_DICTIONARY:
 			parsed = parsed_body
 	http.queue_free()
-	return {"ok": true, "status": response_code, "body": parsed}
+	return {
+		"ok": true,
+		"status": response_code,
+		"body": parsed,
+		"retry_after_seconds": _parse_retry_after_seconds(response_headers),
+	}
+
+
+func _parse_retry_after_seconds(headers: PackedStringArray) -> int:
+	var retry_after_value := ""
+	var retry_after_count := 0
+	for header in headers:
+		var separator := header.find(":")
+		if separator <= 0:
+			continue
+		if header.substr(0, separator).strip_edges().to_lower() != "retry-after":
+			continue
+		retry_after_count += 1
+		if retry_after_count > 1:
+			return 0
+		retry_after_value = header.substr(separator + 1).strip_edges()
+	if retry_after_count != 1 or not retry_after_value.is_valid_int():
+		return 0
+	if retry_after_value.begins_with("-") or retry_after_value.begins_with("+"):
+		return 0
+	while retry_after_value.length() > 1 and retry_after_value.begins_with("0"):
+		retry_after_value = retry_after_value.substr(1)
+	if retry_after_value.length() > 4:
+		return MAX_RETRY_AFTER_SECONDS
+	return clampi(retry_after_value.to_int(), 0, MAX_RETRY_AFTER_SECONDS)
