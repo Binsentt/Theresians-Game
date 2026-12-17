@@ -1,4 +1,4 @@
-extends SceneTree
+extends Node
 ## Renders a routed battle with the real in-game HUD/Settings scene layered as in
 ## OakleafBattleEncounter. Transport is synthetic and no save/network writes run.
 
@@ -40,16 +40,16 @@ class OfflineResults extends Node:
 var _checks: Array[Dictionary] = []
 
 
-func _init() -> void:
+func _ready() -> void:
 	call_deferred("_run")
 
 
 func _run() -> void:
 	for autoload_name in ["HttpApi", "RemoteSync", "QuestionProvider", "MusicManager"]:
-		var live_node := root.get_node_or_null(autoload_name)
+		var live_node := get_tree().root.get_node_or_null(autoload_name)
 		if live_node != null:
 			live_node.free()
-	var game_state := root.get_node_or_null("GameState")
+	var game_state := get_tree().root.get_node_or_null("GameState")
 	_expect(game_state != null, "isolated GameState autoload is available")
 	if game_state == null:
 		_finish()
@@ -64,7 +64,7 @@ func _run() -> void:
 
 	var world_wrapper := Node2D.new()
 	world_wrapper.name = "SyntheticWorldWrapper"
-	root.add_child(world_wrapper)
+	get_tree().root.add_child(world_wrapper)
 	var hud_packed := load(HUD_SCENE) as PackedScene
 	_expect(hud_packed != null, "real gameplay HUD scene loads")
 	if hud_packed == null:
@@ -77,10 +77,10 @@ func _run() -> void:
 
 	var provider := OfflineQuestionProvider.new()
 	provider.name = "QuestionProvider"
-	root.add_child(provider)
+	get_tree().root.add_child(provider)
 	var results := OfflineResults.new()
 	results.name = "RemoteSync"
-	root.add_child(results)
+	get_tree().root.add_child(results)
 
 	var presentation_layer := CanvasLayer.new()
 	presentation_layer.name = "OriginalBattlePresentation"
@@ -103,11 +103,20 @@ func _run() -> void:
 	world_wrapper.hide()
 	print("OVERLAY_STAGE=WAIT_QUESTION")
 	var deadline := Time.get_ticks_msec() + 8000
-	while not bool(battle.get("_question_active")) and Time.get_ticks_msec() < deadline:
-		await process_frame
-	await process_frame
-	await RenderingServer.frame_post_draw
-	print("OVERLAY_STAGE=QUESTION_READY")
+	while not _question_is_visibly_ready(battle) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	var question_ready := _question_is_visibly_ready(battle)
+	print("OVERLAY_STAGE=QUESTION_STATE ready=" + str(question_ready)
+		+ " active=" + str(bool(battle.get("_question_active")))
+		+ " text=" + str((battle.get_node_or_null("CanvasLayer/Panel/QuestionLabel") as Label).text if battle.get_node_or_null("CanvasLayer/Panel/QuestionLabel") is Label else "missing"))
+	_expect(question_ready, "valid offline question and all four choices become visibly ready")
+	if not question_ready:
+		_finish()
+		return
+	await get_tree().process_frame
+	var rendered_frame := await _wait_for_rendered_frame()
+	_expect(rendered_frame, "runtime renderer completes a frame after the battle question is ready")
+	print("OVERLAY_STAGE=QUESTION_READY rendered=" + str(rendered_frame))
 
 	var timer := battle.get_node_or_null("CanvasLayer/QuestionTimerPanel") as Control
 	var time_panel := hud.get_node_or_null("TimeMargin/TimePanel") as Control
@@ -141,13 +150,35 @@ func _run() -> void:
 
 	var capture_path := OS.get_environment("BATTLE_HUD_OVERLAY_CAPTURE")
 	if not capture_path.is_empty():
-		var viewport_image := get_root().get_texture().get_image()
-		_expect(viewport_image.save_png(capture_path) == OK, "combined HUD/battle runtime screenshot saved")
+		var viewport_image := get_viewport().get_texture().get_image()
+		if rendered_frame:
+			_expect(viewport_image.save_png(capture_path) == OK, "combined HUD/battle runtime screenshot saved")
 	world_wrapper.queue_free()
 	provider.queue_free()
 	results.queue_free()
-	await process_frame
+	await get_tree().process_frame
 	_finish()
+
+
+func _question_is_visibly_ready(battle: Node) -> bool:
+	var question_label := battle.get_node_or_null("CanvasLayer/Panel/QuestionLabel") as Label
+	var timer_label := battle.get_node_or_null("CanvasLayer/QuestionTimerPanel/TimeLabel") as Label
+	if question_label == null or timer_label == null or timer_label.text != "02:00":
+		return false
+	for choice_name in ["ChoiceA", "ChoiceB", "ChoiceC", "ChoiceD"]:
+		var choice := battle.get_node_or_null("CanvasLayer/Panel/" + choice_name) as Button
+		if choice == null or choice.disabled or choice.text.is_empty():
+			return false
+	return true
+
+
+func _wait_for_rendered_frame(timeout_ms: int = 3000) -> bool:
+	var rendered := [false]
+	RenderingServer.frame_post_draw.connect(func() -> void: rendered[0] = true, CONNECT_ONE_SHOT)
+	var deadline := Time.get_ticks_msec() + timeout_ms
+	while not rendered[0] and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	return bool(rendered[0])
 
 
 func _rect(control: Control) -> Rect2:
@@ -175,4 +206,4 @@ func _finish() -> void:
 		"live_http_calls": 0,
 		"production_save_calls": 0,
 	}))
-	quit(0 if failures == 0 else 1)
+	get_tree().quit(0 if failures == 0 else 1)
