@@ -247,5 +247,11 @@ func _controller_layout(scene: Node) -> Dictionary:
 	return result
 
 func _capture_ui(label: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		# Headless CI has no rendered-frame signal; keep layout/lifecycle
+		# assertions active without blocking the suite for its timeout.
+		await get_tree().process_frame
+		print("UI_CAPTURE_SKIPPED=headless label=" + label)
+		return
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("res://docs/qa/2026-09-07-tutorial-lifecycle-" + label + ".png")
