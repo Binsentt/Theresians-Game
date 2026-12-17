@@ -4,15 +4,8 @@ const QuestionProviderScript = preload("res://scripts/question_provider.gd")
 
 const DEFAULT_QUESTION_DURATION_SECONDS := 120.0
 const QUESTION_TIMEOUT_FEEDBACK_SECONDS := 0.7
-const HEALTH_ROW_WIDTH := 86.0
-const HEALTH_ROW_HEIGHT := 24.0
-const HEALTH_FRAME_GAP := 8.0
-const HUD_EDGE_PADDING := 14.0
 const TIMER_LEFT := 190.0
 const TIMER_TOP := 12.0
-const QUESTION_PANEL_LEFT_ANCHOR := 0.325
-const QUESTION_PANEL_RIGHT_ANCHOR := 0.675
-const QUESTION_CHOICE_HORIZONTAL_INSET_RATIO := 0.035
 const TIMER_FONT_PATH := "res://Font/PressStart2P.ttf"
 const TIMER_GOLD := Color("#f2d273")
 
@@ -59,12 +52,9 @@ var _question_timer_callback := Callable()
 var _question_epoch := 0
 var _question_active := false
 var _question_seconds_remaining := 0
-var _visible_bounds_cache: Dictionary = {}
 
 func _ready():
 	_create_question_timer_hud()
-	_position_battle_health_indicators()
-	_fit_question_panel_between_health_indicators()
 	_music_return_scene_path = _resolve_music_return_scene_path()
 	var music_manager := get_node_or_null("/root/MusicManager")
 	if music_manager != null and music_manager.has_method("play_for_scene"):
@@ -358,95 +348,6 @@ func _stop_question_timer() -> void:
 	_question_epoch += 1
 	if _question_timer != null:
 		_question_timer.stop()
-
-
-func _position_battle_health_indicators() -> void:
-	var player_frame := get_node_or_null("PlayerHp") as Sprite2D
-	var enemy_frame := get_node_or_null("PlayerHp2") as Sprite2D
-	if player_frame == null or enemy_frame == null or player_frame.texture == null:
-		return
-	var actor_top := minf(_visible_sprite_top(player_character), _visible_sprite_top(enemy_character))
-	var frame_height := player_frame.get_rect().size.y * absf(player_frame.global_scale.y)
-	var center_y := maxf(frame_height * 0.5 + HUD_EDGE_PADDING, actor_top - HEALTH_FRAME_GAP - frame_height * 0.5)
-	_position_health_indicator(player_character, player_frame, player, center_y)
-	_position_health_indicator(enemy_character, enemy_frame, enemy, center_y)
-
-
-func _fit_question_panel_between_health_indicators() -> void:
-	# Keep the original question panel and answer style while clearing the newly
-	# actor-aligned HP frames on both sides.
-	var panel := get_node_or_null("CanvasLayer/Panel") as Control
-	if panel == null:
-		return
-	panel.anchor_left = QUESTION_PANEL_LEFT_ANCHOR
-	panel.anchor_right = QUESTION_PANEL_RIGHT_ANCHOR
-	panel.offset_left = 0.0
-	panel.offset_right = 0.0
-	var inset := QUESTION_CHOICE_HORIZONTAL_INSET_RATIO
-	for button in buttons:
-		button.anchor_left = inset
-		button.anchor_right = 1.0 - inset
-		button.offset_left = 0.0
-		button.offset_right = 0.0
-
-
-func _visible_sprite_top(actor: Sprite2D) -> float:
-	return _visible_sprite_bounds(actor).position.y
-
-
-func _visible_sprite_bounds(actor: Sprite2D, include_canvas_transform := false) -> Rect2:
-	if actor == null or actor.texture == null:
-		return Rect2()
-	var fallback_transform := actor.get_global_transform_with_canvas() if include_canvas_transform else actor.get_global_transform()
-	var fallback_rect: Rect2 = fallback_transform * actor.get_rect()
-	var texture_path := String(actor.texture.resource_path)
-	var visible_rect: Rect2i
-	if _visible_bounds_cache.has(texture_path):
-		visible_rect = _visible_bounds_cache[texture_path]
-	else:
-		var image := Image.new()
-		var image_error := image.load(ProjectSettings.globalize_path(texture_path)) if texture_path.begins_with("res://") else ERR_FILE_NOT_FOUND
-		if image_error != OK:
-			image = actor.texture.get_image()
-		visible_rect = _alpha_content_rect(image)
-		_visible_bounds_cache[texture_path] = visible_rect
-	if visible_rect.size == Vector2i.ZERO:
-		return fallback_rect
-	var texture_size := Vector2(actor.texture.get_size())
-	var local_visible_rect := Rect2(Vector2(visible_rect.position) - texture_size * 0.5, Vector2(visible_rect.size))
-	var sprite_transform := actor.get_global_transform_with_canvas() if include_canvas_transform else actor.get_global_transform()
-	return sprite_transform * local_visible_rect
-
-
-func _alpha_content_rect(image: Image) -> Rect2i:
-	if image == null or image.is_empty():
-		return Rect2i()
-	const ALPHA_THRESHOLD := 0.25
-	const MIN_VISIBLE_PIXELS_PER_ROW := 3
-	for y in range(image.get_height()):
-		var visible_pixels := 0
-		for x in range(image.get_width()):
-			if image.get_pixel(x, y).a >= ALPHA_THRESHOLD:
-				visible_pixels += 1
-				if visible_pixels >= MIN_VISIBLE_PIXELS_PER_ROW:
-					# Only the top edge controls the placement; keep the rest of the
-					# texture bounds to avoid an unnecessary full-image scan.
-					return Rect2i(0, y, image.get_width(), image.get_height() - y)
-	return Rect2i()
-
-
-func _position_health_indicator(actor: Sprite2D, frame: Sprite2D, health_node: Node2D, center_y: float) -> void:
-	if actor == null or frame == null or health_node == null or actor.texture == null or frame.texture == null:
-		return
-	var viewport_size := get_viewport_rect().size
-	var frame_size := frame.get_rect().size * frame.global_scale.abs()
-	var center_x := clampf(actor.global_position.x, frame_size.x * 0.5 + HUD_EDGE_PADDING, viewport_size.x - frame_size.x * 0.5 - HUD_EDGE_PADDING)
-	frame.position = Vector2(center_x, center_y)
-	health_node.position = Vector2(center_x - HEALTH_ROW_WIDTH * 0.5, center_y)
-	var hearts := health_node.get_node_or_null("Hearts") as Control
-	if hearts != null:
-		hearts.position = Vector2.ZERO
-		hearts.size = Vector2(HEALTH_ROW_WIDTH, HEALTH_ROW_HEIGHT)
 
 
 func _show_question_load_failure() -> void:

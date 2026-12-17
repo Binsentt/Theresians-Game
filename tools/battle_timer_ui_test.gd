@@ -95,29 +95,27 @@ func _run() -> void:
 		if battle == null:
 			continue
 		_check_initial_hud(battle, case_name)
-		if case_name == CASES[0]:
-			await _capture_game_viewport(battle, "male_vs_bandit_initial_02-00")
-			if not OS.get_environment("BATTLE_UI_CAPTURE_DIR").is_empty():
+		await _capture_game_viewport(battle, case_name.get_basename() + "_initial_02-00")
+		if not OS.get_environment("BATTLE_UI_CAPTURE_DIR").is_empty():
+			if case_name == CASES[0]:
 				await _capture_responsive_viewports(battle)
-				await create_timer(1.2, true).timeout
-				await _capture_game_viewport(battle, "male_vs_bandit_active_countdown")
-			if OS.get_environment("BATTLE_UI_CAPTURE_REAL_TIMEOUT") == "1":
-				var deadline := Time.get_ticks_msec() + 125000
-				while bool(battle.get("_question_active")) and Time.get_ticks_msec() < deadline:
-					await process_frame
-				_expect(not bool(battle.get("_question_active"))
-					and String(battle.get_node("CanvasLayer/QuestionTimerPanel/TimeLabel").text) == "00:00"
-					and int(battle.get_node("PlayerHealth").get("health")) == 2
-					and int(battle.get_node("EnemyHealth").get("health")) == 3,
-					"actual 120-second timeout deducts one player heart and preserves enemy health")
-				await _capture_game_viewport(battle, "male_vs_bandit_timeout_00-00")
-				await create_timer(0.9, true).timeout
-				_expect(bool(battle.get("_question_active"))
-					and int(battle.get("_question_seconds_remaining")) == 120,
-					"actual timeout advances and resets the next question to 02:00")
-				await _capture_game_viewport(battle, "male_vs_bandit_next_question_02-00")
-		else:
-			await _capture_game_viewport(battle, case_name.get_basename() + "_initial_02-00")
+			await create_timer(1.2, true).timeout
+			await _capture_game_viewport(battle, case_name.get_basename() + "_active_countdown")
+		if case_name == CASES[0] and OS.get_environment("BATTLE_UI_CAPTURE_REAL_TIMEOUT") == "1":
+			var deadline := Time.get_ticks_msec() + 125000
+			while bool(battle.get("_question_active")) and Time.get_ticks_msec() < deadline:
+				await process_frame
+			_expect(not bool(battle.get("_question_active"))
+				and String(battle.get_node("CanvasLayer/QuestionTimerPanel/TimeLabel").text) == "00:00"
+				and int(battle.get_node("PlayerHealth").get("health")) == 2
+				and int(battle.get_node("EnemyHealth").get("health")) == 3,
+				"actual 120-second timeout deducts one player heart and preserves enemy health")
+			await _capture_game_viewport(battle, "male_vs_bandit_timeout_00-00")
+			await create_timer(0.9, true).timeout
+			_expect(bool(battle.get("_question_active"))
+				and int(battle.get("_question_seconds_remaining")) == 120,
+				"actual timeout advances and resets the next question to 02:00")
+			await _capture_game_viewport(battle, "male_vs_bandit_next_question_02-00")
 		battle.queue_free()
 		await process_frame
 
@@ -158,9 +156,9 @@ func _check_initial_hud(battle: Node, case_name: String) -> void:
 		return
 	_expect(_frame_is_above_actor(player_frame, player_actor), case_name + " Player HP is above the Player sprite")
 	_expect(_frame_is_above_actor(enemy_frame, enemy_actor), case_name + " Enemy HP is above the Enemy sprite")
-	_expect(absf(player_frame.global_position.x - player_actor.global_position.x) < 1.0,
+	_expect(absf(player_frame.global_position.x - _visible_sprite_bounds(player_actor).get_center().x) < 1.0,
 		case_name + " Player HP is horizontally aligned with the Player")
-	_expect(absf(enemy_frame.global_position.x - enemy_actor.global_position.x) < 1.0,
+	_expect(absf(enemy_frame.global_position.x - _visible_sprite_bounds(enemy_actor).get_center().x) < 1.0,
 		case_name + " Enemy HP is horizontally aligned with the Enemy")
 	if timer != null:
 		_expect(not _control_intersects_frame(timer, player_frame) and not _control_intersects_frame(timer, enemy_frame),
@@ -180,15 +178,50 @@ func _check_initial_hud(battle: Node, case_name: String) -> void:
 		case_name + " accepts answers only after the question is available")
 
 
+func _visible_sprite_bounds(actor: Sprite2D, include_canvas_transform := false) -> Rect2:
+	if actor == null or actor.texture == null:
+		return Rect2()
+	var image := actor.texture.get_image()
+	if image == null or image.is_empty():
+		return (actor.get_global_transform_with_canvas() if include_canvas_transform else actor.get_global_transform()) * actor.get_rect()
+	var source_region: Rect2i
+	if actor.region_enabled:
+		source_region = Rect2i(actor.region_rect.position, actor.region_rect.size)
+	else:
+		var cell_size := Vector2i(int(actor.texture.get_width() / actor.hframes), int(actor.texture.get_height() / actor.vframes))
+		source_region = Rect2i(actor.get_frame_coords() * cell_size, cell_size)
+	var cell_image := image.get_region(source_region)
+	var min_x := cell_image.get_width()
+	var min_y := cell_image.get_height()
+	var max_x := -1
+	var max_y := -1
+	for y in range(cell_image.get_height()):
+		for x in range(cell_image.get_width()):
+			if cell_image.get_pixel(x, y).a >= 0.25:
+				min_x = mini(min_x, x)
+				min_y = mini(min_y, y)
+				max_x = maxi(max_x, x)
+				max_y = maxi(max_y, y)
+	if max_x < min_x or max_y < min_y:
+		return (actor.get_global_transform_with_canvas() if include_canvas_transform else actor.get_global_transform()) * actor.get_rect()
+	var sprite_rect := actor.get_rect()
+	var region_size := Vector2(source_region.size)
+	var local_rect := Rect2(
+		sprite_rect.position + Vector2(min_x, min_y) * sprite_rect.size / region_size,
+		Vector2(max_x - min_x + 1, max_y - min_y + 1) * sprite_rect.size / region_size
+	)
+	if actor.flip_h:
+		local_rect.position.x = sprite_rect.position.x + (1.0 - float(max_x + 1) / region_size.x) * sprite_rect.size.x
+	if actor.flip_v:
+		local_rect.position.y = sprite_rect.position.y + (1.0 - float(max_y + 1) / region_size.y) * sprite_rect.size.y
+	var sprite_transform := actor.get_global_transform_with_canvas() if include_canvas_transform else actor.get_global_transform()
+	return sprite_transform * local_rect
+
 func _frame_is_above_actor(frame: Sprite2D, actor: Sprite2D) -> bool:
-	var frame_size := frame.get_rect().size * frame.global_scale.abs()
-	var frame_bottom := frame.global_position.y + frame_size.y * 0.5
-	var actor_bounds: Rect2 = actor.get_global_transform() * actor.get_rect()
-	var active_battle := _find_battle_ancestor(actor)
-	if active_battle != null:
-		actor_bounds = active_battle.call("_visible_sprite_bounds", actor)
-	var actor_top := actor_bounds.position.y
-	return frame_bottom <= actor_top
+	var frame_bounds: Rect2 = frame.get_global_transform() * frame.get_rect()
+	var actor_bounds := _visible_sprite_bounds(actor)
+	var vertical_gap := actor_bounds.position.y - frame_bounds.end.y
+	return vertical_gap >= 7.0 and vertical_gap <= 9.0
 
 
 func _control_intersects_frame(control: Control, frame: Sprite2D) -> bool:
@@ -196,15 +229,6 @@ func _control_intersects_frame(control: Control, frame: Sprite2D) -> bool:
 	var size := frame.get_rect().size * frame.global_scale.abs()
 	var frame_rect := Rect2(frame.global_position - size * 0.5, size)
 	return control_rect.intersects(frame_rect)
-
-
-func _find_battle_ancestor(node: Node) -> Node:
-	var ancestor := node.get_parent()
-	while ancestor != null:
-		if ancestor.has_method("_visible_sprite_bounds"):
-			return ancestor
-		ancestor = ancestor.get_parent()
-	return null
 
 
 func _capture_game_viewport(battle: Node, capture_name: String) -> void:
@@ -241,7 +265,7 @@ func _check_responsive_geometry(battle: Node, viewport_size: Vector2i) -> void:
 	for role in [{"actor": "player", "frame": "PlayerHp"}, {"actor": "Bandit", "frame": "PlayerHp2"}]:
 		var actor := battle.get_node(String(role.actor)) as Sprite2D
 		var frame := battle.get_node(String(role.frame)) as Sprite2D
-		var actor_rect: Rect2 = battle.call("_visible_sprite_bounds", actor, true)
+		var actor_rect: Rect2 = _visible_sprite_bounds(actor, true)
 		var frame_rect: Rect2 = frame.get_global_transform_with_canvas() * frame.get_rect()
 		_expect(viewport_rect.encloses(frame_rect), "%s %s frame remains on-screen" % [str(viewport_size), String(role.frame)])
 		_expect(frame_rect.end.y <= actor_rect.position.y,
@@ -262,6 +286,8 @@ func _test_answers_and_boundary_race() -> void:
 	if battle == null:
 		return
 	var initial_attempts := _results.attempts.size()
+	var authored_player_hp_position: Vector2 = battle.get_node("PlayerHp").position
+	var authored_enemy_hp_position: Vector2 = battle.get_node("PlayerHp2").position
 	var question_epoch := int(battle.get("_question_epoch"))
 	battle.call("answer_selected", 0)
 	_expect(int(battle.get_node("EnemyHealth").get("health")) == 2,
@@ -284,6 +310,8 @@ func _test_answers_and_boundary_race() -> void:
 		and bool(_results.attempts[initial_attempts].correct)
 		and not bool(_results.attempts[initial_attempts + 1].correct),
 		"correct and incorrect answers are each recorded once")
+	_expect(battle.get_node("PlayerHp").position == authored_player_hp_position and battle.get_node("PlayerHp2").position == authored_enemy_hp_position,
+		"answer transitions preserve authored HP frame positions")
 	battle.queue_free()
 	await process_frame
 
@@ -293,6 +321,8 @@ func _test_timeout_damage_reset_pause_and_defeat() -> void:
 	if battle == null:
 		return
 	var initial_attempts := _results.attempts.size()
+	var authored_player_hp_position: Vector2 = battle.get_node("PlayerHp").position
+	var authored_enemy_hp_position: Vector2 = battle.get_node("PlayerHp2").position
 	var timer := battle.get_node("QuestionCountdown") as Timer
 	_expect(int(battle.get("_question_seconds_remaining")) == 2
 		and String(battle.get_node("CanvasLayer/QuestionTimerPanel/TimeLabel").text) == "00:02",
@@ -326,6 +356,8 @@ func _test_timeout_damage_reset_pause_and_defeat() -> void:
 		and int(battle.get("_question_seconds_remaining")) == 2
 		and String(battle.get_node("CanvasLayer/QuestionTimerPanel/TimeLabel").text) == "00:02",
 		"test duration resets on the next question")
+	_expect(battle.get_node("PlayerHp").position == authored_player_hp_position and battle.get_node("PlayerHp2").position == authored_enemy_hp_position,
+		"timeout and next-question transitions preserve authored HP frame positions")
 	for timeout_index in 2:
 		epoch = int(battle.get("_question_epoch"))
 		battle.call("_on_question_timer_tick", epoch)

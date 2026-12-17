@@ -4,8 +4,10 @@ var tutorial_observations: Array[Dictionary] = []
 
 func _run() -> void:
 	# Remove live transports before opening gameplay with isolated fixture state.
-	for autoload_name in ["RemoteSync", "HttpApi", "QuestionProvider"]:
+	for autoload_name in ["RemoteSync", "QuestionProvider"]:
 		get_node("/root/" + autoload_name).free()
+	var http_api := get_node("/root/HttpApi")
+	http_api.set_script(PoolTransport)
 	state = get_node("/root/GameState")
 	state.set_script(load("res://tools/preservation_regression_state.gd"))
 	state.fixture_path = "user://saves/tutorial_lifecycle_%d.json" % Time.get_ticks_usec()
