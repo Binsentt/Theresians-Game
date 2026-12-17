@@ -16,6 +16,8 @@ const TASK_COMPLETE_HEIGHT := 88.0
 const TASK_TRIGGER_PORTRAIT_SIZE := 72.0
 const TASK_TRIGGER_CONTENT_SEPARATION := 10.0
 const PANEL_HORIZONTAL_INSET := 32.0
+const SYSTEM_NOTICE_ENTER_SECONDS := 0.20
+const SYSTEM_NOTICE_EXIT_SECONDS := 0.14
 
 var _root_layer: CanvasLayer
 var _task_trigger_panel: PanelContainer
@@ -31,6 +33,7 @@ var _queued_keys: Dictionary = {}
 var _active_key := ""
 var _is_showing := false
 var _presentation_generation := 0
+var _panel_transition_tween: Tween
 
 
 func _ready() -> void:
@@ -145,6 +148,10 @@ func _show_event(event: Dictionary, generation: int) -> void:
 	await get_tree().create_timer(maxf(0.8, float(event.get("duration", DEFAULT_DURATION)))).timeout
 	if generation != _presentation_generation:
 		return
+	if String(event.get("kind", "")) == "system" and _task_complete_panel.visible:
+		await _animate_system_notice_exit(_task_complete_panel)
+		if generation != _presentation_generation:
+			return
 
 	_is_showing = false
 	_active_key = ""
@@ -272,7 +279,7 @@ func _show_event_panel(event: Dictionary) -> void:
 	var kind := String(event.get("kind", ""))
 	var is_trigger := kind == "task_trigger"
 	var is_completion := String(event.get("kind", "")) in ["task_completed", "quest_completed"]
-	var placement := "bottom" if is_trigger else ("top" if kind == "system" else "below_quest")
+	var placement := "bottom" if is_trigger else "below_quest"
 	_root_layer.layer = 2 if is_completion else 1
 	var target_panel: PanelContainer
 	var target_height: float
@@ -305,6 +312,34 @@ func _show_event_panel(event: Dictionary) -> void:
 	# rects have settled so the resolved compact minimum size controls the panel.
 	await get_tree().process_frame
 	_position_panel(target_panel, target_height, placement)
+	if kind == "system":
+		await _animate_system_notice_entry(target_panel)
+
+
+func _animate_system_notice_entry(panel: Control) -> void:
+	var final_position := panel.position
+	panel.modulate.a = 0.0
+	panel.position = final_position + Vector2(0.0, -9.0)
+	_panel_transition_tween = create_tween()
+	_panel_transition_tween.set_parallel(true)
+	_panel_transition_tween.tween_property(panel, "modulate:a", 1.0, SYSTEM_NOTICE_ENTER_SECONDS).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_panel_transition_tween.tween_property(panel, "position", final_position, SYSTEM_NOTICE_ENTER_SECONDS).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	var active_tween := _panel_transition_tween
+	await get_tree().create_timer(SYSTEM_NOTICE_ENTER_SECONDS).timeout
+	if _panel_transition_tween == active_tween:
+		_panel_transition_tween = null
+
+
+func _animate_system_notice_exit(panel: Control) -> void:
+	var final_position := panel.position + Vector2(0.0, -5.0)
+	_panel_transition_tween = create_tween()
+	_panel_transition_tween.set_parallel(true)
+	_panel_transition_tween.tween_property(panel, "modulate:a", 0.0, SYSTEM_NOTICE_EXIT_SECONDS).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_panel_transition_tween.tween_property(panel, "position", final_position, SYSTEM_NOTICE_EXIT_SECONDS).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	var active_tween := _panel_transition_tween
+	await get_tree().create_timer(SYSTEM_NOTICE_EXIT_SECONDS).timeout
+	if _panel_transition_tween == active_tween:
+		_panel_transition_tween = null
 
 
 func _reserve_trigger_label_width() -> void:
@@ -397,9 +432,13 @@ func _quest_notification_top() -> float:
 
 
 func _hide_all_panels_immediately() -> void:
+	if _panel_transition_tween != null and _panel_transition_tween.is_running():
+		_panel_transition_tween.kill()
+	_panel_transition_tween = null
 	for panel in [_task_trigger_panel, _task_complete_panel]:
 		if panel != null:
 			panel.visible = false
+			panel.modulate.a = 1.0
 
 
 func _is_mode_blocked() -> bool:

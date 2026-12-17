@@ -34,12 +34,12 @@ position = Vector2(-1039.0588, -512)
 scale = Vector2(3.9283888, 3.710145)
 
 [node name="PlayerHp" type="Sprite2D" parent="." unique_id=585744608]
-position = Vector2(178, 62)
+position = Vector2(213.5326, 179.3594)
 scale = Vector2(0.22470587, 0.25)
 texture = ExtResource("5_h4x7j")
 
 [node name="PlayerHp2" type="Sprite2D" parent="." unique_id=1153326533]
-position = Vector2(1091, 62)
+position = Vector2(983.4167, 189.3369)
 scale = Vector2(0.22470587, 0.25)
 texture = ExtResource("5_h4x7j")
 
@@ -107,7 +107,7 @@ offset_bottom = 354.0
 text = "Next"
 
 [node name="PlayerHealth" type="Node2D" parent="." unique_id=2138523422]
-position = Vector2(135, 59)
+position = Vector2(170.5326, 179.3594)
 script = ExtResource("6_b7ivm")
 
 [node name="Hearts" type="HBoxContainer" parent="PlayerHealth" unique_id=1232571017]
@@ -133,12 +133,12 @@ texture = ExtResource("6_dbn6q")
 expand_mode = 3
 
 [node name="EnemyHealth" type="Node2D" parent="." unique_id=1022832029]
-position = Vector2(135, 59)
+position = Vector2(940.4167, 189.3369)
 script = ExtResource("7_73m8i")
 
 [node name="Hearts" type="HBoxContainer" parent="EnemyHealth" unique_id=515952683]
-offset_left = 916.0
-offset_right = 1002.0
+offset_left = 0.0
+offset_right = 86.0
 offset_bottom = 24.0
 size_flags_horizontal = 3
 size_flags_vertical = 0

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tools/journey_completion_responsive_qa_test.gd" id="1_qa"]
+
+[node name="JourneyCompletionResponsiveQATest" type="Node"]
+script = ExtResource("1_qa")

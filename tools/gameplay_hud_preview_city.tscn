@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tools/map_runtime_art_preview.gd" id="1"]
+
+[node name="GameplayHudPreviewCity" type="Node"]
+script = ExtResource("1")
+preview_mode = "minimap"
+preview_world_key = "city_of_knowledge"
+gameplay_hud_only = true
+keep_running_after_capture = true
+preview_viewport_size = Vector2i(1280, 720)

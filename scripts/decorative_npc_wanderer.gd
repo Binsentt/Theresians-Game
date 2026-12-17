@@ -7,6 +7,7 @@ extends CharacterBody2D
 @export var wander_radius: float = 42.0
 @export var idle_seconds: float = 1.5
 @export var visual_node_path: NodePath = NodePath("CityNpc")
+@export var initial_facing_animation: StringName = &"down"
 @export var walk_down_animation: StringName = &"walk_down"
 @export var walk_left_animation: StringName = &"walk_left"
 @export var walk_right_animation: StringName = &"walk_right"
@@ -27,6 +28,9 @@ var _resuming_from_dialogue := false
 func _ready() -> void:
 	_home_position = global_position
 	_target_position = _home_position
+	if animated_sprite != null and animated_sprite.sprite_frames != null \
+			and animated_sprite.sprite_frames.has_animation(initial_facing_animation):
+		animated_sprite.animation = initial_facing_animation
 	_enter_idle()
 
 

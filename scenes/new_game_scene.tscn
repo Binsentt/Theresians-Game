@@ -261,7 +261,7 @@ offset_bottom = 81.0
 theme_override_colors/font_color = Color(0.3137255, 0.78431374, 0.47058824, 1)
 theme_override_fonts/font = ExtResource("3_nw40i")
 theme_override_font_sizes/font_size = 21
-text = "PLAY"
+text = "NEXT"
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -275,7 +275,7 @@ anchor_bottom = 0.5
 offset_left = 295.0
 offset_top = 258.0
 offset_right = 907.0
-offset_bottom = 292.0
+offset_bottom = 304.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_colors/font_color = Color(0.8745098, 0.8745098, 0.8745098, 1)
@@ -284,7 +284,19 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 0.99607843)
 theme_override_constants/outline_size = 10
 theme_override_fonts/font = ExtResource("3_nw40i")
 theme_override_font_sizes/font_size = 34
-text = "SELECT GRADE LEVEL"
+text = "GRADE LEVEL"
+
+[node name="GradeValue" type="LineEdit" parent="TextureRect2/NameGradeSelect"]
+layout_mode = 0
+offset_left = 328.0
+offset_top = 318.0
+offset_right = 901.0
+offset_bottom = 396.0
+theme_override_fonts/font = ExtResource("3_nw40i")
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxTexture_3tkvl")
+alignment = 1
+editable = false
 
 [node name="NameInput" type="LineEdit" parent="TextureRect2/NameGradeSelect" unique_id=697288276]
 layout_mode = 0
@@ -315,14 +327,14 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 0.99607843)
 theme_override_constants/outline_size = 10
 theme_override_fonts/font = ExtResource("3_nw40i")
 theme_override_font_sizes/font_size = 34
-text = "ENTER YOUR NAME"
+text = "STUDENT NAME"
 
 [node name="Grade6" type="TextureButton" parent="TextureRect2/NameGradeSelect" unique_id=774788338]
 layout_mode = 0
-offset_left = 818.0
+offset_left = 823.0
 offset_top = 213.0
-offset_right = 1048.0
-offset_bottom = 563.0
+offset_right = 1043.0
+offset_bottom = 543.0
 texture_normal = ExtResource("8_3tkvl")
 ignore_texture_size = true
 stretch_mode = 0
@@ -454,4 +466,4 @@ script = ExtResource("4_0n3yy")
 [connection signal="pressed" from="TextureRect2/GenderSelect/FemaleBtn" to="TextureRect2" method="_on_female_btn_pressed"]
 [connection signal="pressed" from="TextureRect2/GenderSelect/GenderContinue" to="TextureRect2" method="_on_gender_continue_pressed"]
 [connection signal="pressed" from="TextureRect2/StudentParentId/NextBtn" to="TextureRect2" method="_on_ids_next_pressed"]
-[connection signal="pressed" from="TextureRect2/NameGradeSelect/Start" to="TextureRect2" method="_on_start_pressed"]
+[connection signal="pressed" from="TextureRect2/NameGradeSelect/Start" to="TextureRect2" method="_on_next_pressed"]

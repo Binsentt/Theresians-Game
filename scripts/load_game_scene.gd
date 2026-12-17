@@ -6,24 +6,27 @@ const LOADING_SCENE_PATH := "res://scenes/loading_screen.tscn"
 const TERMS_GATE_SCRIPT := preload("res://scripts/terms_gate.gd")
 const CONFIRMATION_FONT: Font = preload("res://Font/PressStart2P.ttf")
 const SLOW_ONLINE_VERIFICATION_FEEDBACK_DELAY_SECONDS := 0.75
+const WORLD_MAP_CAROUSEL_SCENE := preload("res://tools/new_game_world_map_carousel.tscn")
 
 @onready var saves_container: VBoxContainer = $TextureRect/SavePanel/MarginContainer/Content/ScrollContainer/SavesContainer
 @onready var empty_label: Label = $TextureRect/SavePanel/MarginContainer/Content/EmptyLabel
-@onready var identity_gate: Control = get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/IdentityGate") as Control
-@onready var identity_student_input: LineEdit = get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/IdentityGate/IdentityFields/StudentIdInput") as LineEdit
-@onready var identity_parent_input: LineEdit = get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/IdentityGate/IdentityFields/ParentIdInput") as LineEdit
-@onready var identity_status_label: Label = get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/IdentityGate/IdentityStatusLabel") as Label
-@onready var identity_verify_button: Button = get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/IdentityGate/IdentityFields/VerifyButton") as Button
 @onready var delete_confirmation: ConfirmationDialog = $DeleteSaveConfirmation
 @onready var delete_all_button: Button = get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/Footer/DeleteAllButton") as Button
 @onready var delete_all_confirmation: ConfirmationDialog = get_node_or_null("DeleteAllSaveConfirmation") as ConfirmationDialog
+@onready var save_footer: HBoxContainer = get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/Footer") as HBoxContainer
+@onready var load_background: TextureRect = get_node_or_null("TextureRect") as TextureRect
 
 var _save_transitioning: bool = false
 var _pending_delete_path: String = ""
 var _delete_all_pending: bool = false
 var _student_terms_gate: Control
 var _online_verification_pending: bool = false
-var _identity_verifying: bool = false
+var _all_visible_saves: Array[Dictionary] = []
+var _available_worlds: Dictionary = {"oakleaf": true, "city_of_knowledge": false, "pinehill": false}
+var _selected_world_key := ""
+var _world_picker: Node
+var _change_world_button: Button
+var _unclassified_save_count := 0
 
 func _ready() -> void:
 	MusicManager.play_for_scene(scene_file_path)
@@ -40,8 +43,7 @@ func _ready() -> void:
 		delete_all_confirmation.confirmed.connect(_on_delete_all_confirmed)
 	if delete_all_confirmation != null and not delete_all_confirmation.canceled.is_connected(_on_delete_all_canceled):
 		delete_all_confirmation.canceled.connect(_on_delete_all_canceled)
-	if identity_verify_button != null and not identity_verify_button.pressed.is_connected(_on_verify_save_owner_pressed):
-		identity_verify_button.pressed.connect(_on_verify_save_owner_pressed)
+	_create_change_world_button()
 	_refresh_save_list()
 
 
@@ -103,26 +105,61 @@ func _refresh_save_list() -> void:
 		child.queue_free()
 
 	if not _has_valid_session_identity():
-		if identity_gate != null:
-			identity_gate.visible = true
 		empty_label.text = "Sign in from New Game to view your saved games."
 		empty_label.visible = true
 		if delete_all_button != null:
 			delete_all_button.disabled = true
+		_all_visible_saves.clear()
+		_available_worlds = {"oakleaf": true, "city_of_knowledge": false, "pinehill": false}
+		_unclassified_save_count = 0
+		_selected_world_key = ""
+		if is_instance_valid(_world_picker):
+			_world_picker.queue_free()
+			_world_picker = null
+		if _change_world_button != null:
+			_change_world_button.hide()
 		return
 
-	if identity_gate != null:
-		identity_gate.visible = false
-	var saves: Array[Dictionary] = GameState.list_saves()
-	empty_label.text = "No saved games for this Student yet."
-	empty_label.visible = saves.is_empty()
+	_all_visible_saves = GameState.list_saves()
+	_available_worlds = _available_worlds_for_saves(_all_visible_saves)
+	_unclassified_save_count = 0
+	for save_data in _all_visible_saves:
+		if classify_saved_world(save_data).is_empty():
+			_unclassified_save_count += 1
+	if _selected_world_key.is_empty():
+		for child in saves_container.get_children():
+			child.queue_free()
+		empty_label.text = _unknown_save_notice("Choose a world to view its saved games.")
+		empty_label.visible = true
+		if delete_all_button != null:
+			delete_all_button.disabled = true
+		if _change_world_button != null:
+			_change_world_button.hide()
+		_open_world_picker()
+		return
+	_render_selected_world_saves()
+
+
+func _render_selected_world_saves() -> void:
+	for child in saves_container.get_children():
+		child.queue_free()
+	var saves: Array[Dictionary] = []	
+	for save_data in _all_visible_saves:
+		if classify_saved_world(save_data) == _selected_world_key:
+			saves.append(save_data)
+	var world_name := _world_name(_selected_world_key)
+	empty_label.text = _unknown_save_notice("No saved games in %s." % world_name)
+	empty_label.visible = saves.is_empty() or _unclassified_save_count > 0
 	var has_manual_save := false
-	for save_data in saves:
+	for save_data in _all_visible_saves:
 		if String(save_data.get("save_kind", "")) == "manual":
 			has_manual_save = true
 			break
 	if delete_all_button != null:
 		delete_all_button.disabled = _save_transitioning or not has_manual_save
+	if _change_world_button != null:
+		_change_world_button.visible = true
+		_change_world_button.disabled = _save_transitioning
 
 	for index in range(saves.size()):
 		var save_data: Dictionary = saves[index]
@@ -132,6 +169,121 @@ func _refresh_save_list() -> void:
 		save_entry.set_slot_number(int(save_data.get("slot_number", index + 1)))
 		save_entry.save_selected.connect(_on_save_selected)
 		save_entry.save_delete_requested.connect(_on_delete_requested)
+	if is_instance_valid(_world_picker):
+		_world_picker.queue_free()
+		_world_picker = null
+
+
+func _create_change_world_button() -> void:
+	if save_footer == null or delete_all_button == null or _change_world_button != null:
+		return
+	_change_world_button = delete_all_button.duplicate(0) as Button
+	if _change_world_button == null:
+		return
+	_change_world_button.name = "ChangeWorldButton"
+	_change_world_button.text = "CHANGE WORLD"
+	_change_world_button.hide()
+	save_footer.add_child(_change_world_button)
+	_change_world_button.pressed.connect(_on_change_world_requested)
+
+
+func _on_change_world_requested() -> void:
+	if _save_transitioning or not _has_valid_session_identity():
+		return
+	_selected_world_key = ""
+	_open_world_picker()
+
+
+func _open_world_picker() -> void:
+	if not _has_valid_session_identity():
+		return
+	if is_instance_valid(_world_picker):
+		var overlay := _world_picker.get_node_or_null("OverlayLayer") as CanvasLayer
+		if overlay != null:
+			overlay.show()
+		return
+	if WORLD_MAP_CAROUSEL_SCENE == null:
+		empty_label.text = "World map preview is unavailable. Your saves are unchanged."
+		empty_label.visible = true
+		return
+	_world_picker = WORLD_MAP_CAROUSEL_SCENE.instantiate()
+	_world_picker.name = "LoadGameWorldPicker"
+	add_child(_world_picker)
+	if _world_picker.has_signal("load_world_selected"):
+		_world_picker.connect("load_world_selected", Callable(self, "_on_load_world_selected"))
+	if _world_picker.has_signal("load_selection_cancelled"):
+		_world_picker.connect("load_selection_cancelled", Callable(self, "_on_load_selection_cancelled"))
+	var background_texture: Texture2D = load_background.texture if load_background != null else null
+	_world_picker.call("initialize_for_load", background_texture, _available_worlds)
+
+
+func _on_load_world_selected(world_key: String) -> void:
+	if not _has_valid_session_identity() or world_key not in ["oakleaf", "city_of_knowledge", "pinehill"]:
+		return
+	_selected_world_key = world_key
+	_render_selected_world_saves()
+
+
+func _on_load_selection_cancelled() -> void:
+	_selected_world_key = ""
+	for child in saves_container.get_children():
+		child.queue_free()
+	if is_instance_valid(_world_picker):
+		_world_picker.queue_free()
+		_world_picker = null
+	empty_label.text = _unknown_save_notice("Choose a world to view its saved games.")
+	empty_label.visible = true
+	if _change_world_button != null:
+		_change_world_button.text = "CHOOSE WORLD"
+		_change_world_button.visible = true
+		_change_world_button.disabled = false
+
+
+func _available_worlds_for_saves(saves: Array[Dictionary]) -> Dictionary:
+	var available := {"oakleaf": true, "city_of_knowledge": false, "pinehill": false}
+	for save_data in saves:
+		var save_world := classify_saved_world(save_data)
+		if not save_world.is_empty():
+			available[save_world] = true
+		if bool(save_data.get("city_of_knowledge_unlocked", false)) or bool(save_data.get("city_next_path_unlocked", false)):
+			available["city_of_knowledge"] = true
+		if bool(save_data.get("pinehill_unlocked", false)):
+			available["pinehill"] = true
+	return available
+
+
+static func classify_saved_world(save_data: Dictionary) -> String:
+	var scene_path := String(save_data.get("scene_path", "")).strip_edges().replace("\\", "/").to_lower()
+	match scene_path:
+		"res://scenes/oak_leaf_village.tscn", "res://interiors/player_house.tscn", "res://interiors/teacher_house.tscn", "res://interiors/npc_house.tscn":
+			return "oakleaf"
+		"res://scenes/city_of_knowledge.tscn", "res://interiors/school.tscn", "res://interiors/hotel.tscn":
+			return "city_of_knowledge"
+		"res://scenes/2nd village/pinehill village.tscn":
+			return "pinehill"
+	var current_map := String(save_data.get("current_map", "")).strip_edges().to_lower()
+	match current_map:
+		"oakleaf village", "player house", "teacher house", "npc house":
+			return "oakleaf"
+		"city of knowledge", "school", "hotel":
+			return "city_of_knowledge"
+		"pinehill village":
+			return "pinehill"
+	return ""
+
+
+func _world_name(world_key: String) -> String:
+	match world_key:
+		"oakleaf": return "Oakleaf Village"
+		"city_of_knowledge": return "City of Knowledge"
+		"pinehill": return "Pinehill Village"
+	return "the selected world"
+
+
+func _unknown_save_notice(message: String) -> String:
+	if _unclassified_save_count <= 0:
+		return message
+	return "%s %d older save(s) have no recognized world location and remain hidden from this list." % [message, _unclassified_save_count]
 
 
 func _on_delete_requested(save_path: String) -> void:
@@ -180,87 +332,12 @@ func _on_delete_all_canceled() -> void:
 
 
 func _has_valid_session_identity() -> bool:
-	return GameState.is_valid_existing_student_id(String(GameState.student_id).strip_edges()) \
+	return GameState.has_verified_player_session() \
+			and GameState.is_valid_existing_student_id(String(GameState.student_id).strip_edges()) \
 			and GameState.is_valid_six_digit_id(String(GameState.parent_id).strip_edges())
 
-
-func _on_verify_save_owner_pressed() -> void:
-	if _identity_verifying:
-		return
-	_identity_verifying = true
-	if identity_verify_button != null:
-		identity_verify_button.disabled = true
-	if identity_status_label != null:
-		identity_status_label.text = "Verifying Student and Parent ID..."
-	var result: Dictionary = await _verify_save_owner()
-	_identity_verifying = false
-	if identity_verify_button != null:
-		identity_verify_button.disabled = false
-	if not bool(result.get("ok", false)):
-		if identity_status_label != null:
-			identity_status_label.text = String(result.get("error", "Unable to verify Student and Parent ID."))
-		GameState.student_id = ""
-		GameState.parent_id = ""
-		_refresh_save_list()
-		return
-	if identity_status_label != null:
-		identity_status_label.text = "Student verified. Showing your saves."
-	_refresh_save_list()
-
-
-func _verify_save_owner(student_code: String = "", parent_code: String = "") -> Dictionary:
-	var requested_student_id := student_code.strip_edges() if not student_code.strip_edges().is_empty() else String(identity_student_input.text).strip_edges() if identity_student_input != null else ""
-	var requested_parent_id := parent_code.strip_edges() if not parent_code.strip_edges().is_empty() else String(identity_parent_input.text).strip_edges() if identity_parent_input != null else ""
-	requested_student_id = GameState.sanitize_student_id(requested_student_id)
-	requested_parent_id = GameState.sanitize_six_digit_id(requested_parent_id)
-	if not GameState.is_valid_existing_student_id(requested_student_id):
-		return {"ok": false, "error": "Enter a valid Student ID."}
-	if not GameState.is_valid_six_digit_id(requested_parent_id):
-		return {"ok": false, "error": "Enter a valid 6-digit Parent ID."}
-	var http := get_node_or_null("/root/HttpApi")
-	if http == null:
-		return {"ok": false, "error": "Unable to connect to the server. Please try again."}
-	var profile_result: Dictionary = await http.request_get("/api/game/profile/check/" + requested_student_id, {"parent_id": requested_parent_id})
-	var body: Variant = profile_result.get("body", {})
-	var status := int(profile_result.get("status", 0))
-	var profile_ok := bool(profile_result.get("ok", false)) or (body is Dictionary and bool(body.get("ok", false)))
-	if not profile_ok or status < 200 or status >= 300:
-		return {"ok": false, "error": _identity_api_error(profile_result)}
-	if not (body is Dictionary) or body.get("can_play", true) == false:
-		return {"ok": false, "error": String(body.get("error", "This Student and Parent account cannot play.")) if body is Dictionary else "Unable to verify Student and Parent ID."}
-	var canonical_profile: Variant = body.get("canonical_profile", null)
-	if not (canonical_profile is Dictionary):
-		return {"ok": false, "error": "Unable to verify the linked Student profile."}
-	var canonical_student_id := GameState.sanitize_student_id(String(canonical_profile.get("student_id", requested_student_id)))
-	var canonical_parent_id := GameState.sanitize_six_digit_id(String(canonical_profile.get("parent_id", requested_parent_id)))
-	var canonical_name := String(canonical_profile.get("name", "")).strip_edges()
-	var canonical_grade := String(canonical_profile.get("grade_level", "")).strip_edges()
-	if canonical_student_id != requested_student_id or not GameState.is_valid_six_digit_id(canonical_parent_id) \
-			or canonical_name.is_empty() or canonical_grade not in GameState.VALID_REGISTRATION_GRADES:
-		return {"ok": false, "error": "Unable to verify the linked Student profile."}
-	GameState.student_id = canonical_student_id
-	GameState.parent_id = canonical_parent_id
-	GameState.player_name = canonical_name
-	GameState.grade_level = canonical_grade
-	var canonical_gender := String(canonical_profile.get("gender", "")).to_lower().strip_edges()
-	if canonical_gender in ["male", "female"]:
-		GameState.gender = canonical_gender
-	var learning_cycle: Variant = body.get("learning_cycle", {})
-	if learning_cycle is Dictionary:
-		GameState.set_learning_cycle(learning_cycle)
-	return {"ok": true, "canonical_profile": canonical_profile, "learning_cycle": learning_cycle}
-
-
-func _identity_api_error(result: Dictionary) -> String:
-	var body: Variant = result.get("body", {})
-	if body is Dictionary:
-		var message := String(body.get("error", body.get("message", ""))).strip_edges()
-		if not message.is_empty():
-			return message
-	return "Unable to verify Student and Parent ID."
-
 func _on_save_selected(save_path: String) -> void:
-	if _save_transitioning:
+	if _save_transitioning or not _has_valid_session_identity():
 		return
 
 	_save_transitioning = true

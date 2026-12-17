@@ -15,8 +15,12 @@ func _ready() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	for autoload_name in ["RemoteSync", "HttpApi", "QuestionProvider"]:
+	for autoload_name in ["RemoteSync", "QuestionProvider"]:
 		get_node("/root/" + autoload_name).free()
+	var api := get_node("/root/HttpApi")
+	api.set("base_url", "")
+	api.set("local_qa_only", true)
+	api.set("production_qa_mode", false)
 	state = get_node("/root/GameState")
 	state.set_script(load("res://tools/preservation_regression_state.gd"))
 	state.fixture_path = "user://saves/major_physics_%d.json" % Time.get_ticks_usec()
@@ -32,6 +36,8 @@ func _run() -> void:
 	await _enter_door(TEACHER, "Teacher House animated entrance")
 	await _enter_door(OAK, "Teacher House immediate exit")
 	await _enter_door(HOUSE, "Player House animated entrance")
+	await _hotel_round_trip("BlueHotelDoor")
+	await _hotel_round_trip("RedHotelDoor")
 	var failed := checks.filter(func(row: Dictionary) -> bool: return not row.passed).size()
 	var result := {"passed":checks.size() - failed, "failed":failed, "checks":checks,
 		"transitions":transitions, "live_network_calls":0, "scene_changes":scene_changes,
@@ -46,11 +52,13 @@ func _physics_frames(count: int) -> void:
 	for frame in count:
 		await get_tree().physics_frame
 
-func _enter_door(destination: String, label: String) -> void:
+func _enter_door(destination: String, label: String, door_name: String = "") -> void:
 	var source := get_tree().current_scene
 	var door: Area2D = null
 	for candidate in source.find_children("*", "Area2D", true, false):
-		if candidate.has_method("_resolve_destination_scene_path") and candidate._resolve_destination_scene_path() == destination:
+		if candidate.has_method("_resolve_destination_scene_path") \
+				and candidate._resolve_destination_scene_path() == destination \
+				and (door_name.is_empty() or candidate.name == door_name):
 			door = candidate
 			break
 	_expect(door != null, label + ": original door binding exists")
@@ -87,6 +95,17 @@ func _enter_door(destination: String, label: String) -> void:
 	row.checkpoint = state.current_task_index
 	transitions.append(row)
 
+func _hotel_round_trip(entrance_name: String) -> void:
+	await _load(CITY)
+	await _enter_door("res://interiors/hotel.tscn", entrance_name + " entry", entrance_name)
+	if get_tree().current_scene == null or get_tree().current_scene.scene_file_path != "res://interiors/hotel.tscn":
+		return
+	await _enter_door(CITY, entrance_name + " return", "ExitDoor")
+	await _physics_frames(45)
+	var current := get_tree().current_scene
+	_expect(current != null and current.scene_file_path == CITY,
+		entrance_name + " hotel exit return spawn does not retrigger a hotel-entry loop")
+
 func _arrival_trigger() -> void:
 	var scene := get_tree().current_scene
 	_expect(scene.scene_file_path == OAK, "Arrival fixture uses canonical Oakleaf")
@@ -97,14 +116,14 @@ func _arrival_trigger() -> void:
 	await _physics_frames(4)
 	var events := [0]
 	trigger.task_triggered.connect(func(_event: Dictionary) -> void: events[0] += 1)
-	var saves_before: int = state.fixture_save_count
+	var checkpoints_before: int = state.fixture_checkpoint_save_count
 	player.global_position = trigger.get_node("CollisionShape2D").global_position
 	await _physics_frames(6)
 	_expect(events[0] == 1 and state.current_task_index == 1, "Physical Teacher House arrival advances exactly once")
-	_expect(state.fixture_save_count == saves_before + 1, "Physical arrival saves exactly once")
+	_expect(state.fixture_checkpoint_save_count == checkpoints_before + 1, "Physical arrival saves exactly one progression checkpoint")
 	_expect(not trigger.monitoring and not trigger.monitorable, "Consumed arrival disables its existing sensor")
 	player.global_position = Vector2(-4000, -4000)
 	await _physics_frames(4)
 	player.global_position = trigger.get_node("CollisionShape2D").global_position
 	await _physics_frames(4)
-	_expect(events[0] == 1 and state.current_task_index == 1 and state.fixture_save_count == saves_before + 1, "Reentry cannot duplicate arrival, save, or progression")
+	_expect(events[0] == 1 and state.current_task_index == 1 and state.fixture_checkpoint_save_count == checkpoints_before + 1, "Reentry cannot duplicate arrival, checkpoint, or progression")
