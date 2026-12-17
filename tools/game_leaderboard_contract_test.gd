@@ -46,6 +46,7 @@ func _run() -> void:
 	_expect(controller_source.contains("Leaderboard unavailable."), "Network failure uses the approved unavailable state.")
 	_expect(scene_source.contains('text = "GAME SCORE"') and not scene_source.contains('text = "PERCENTAGE"'), "Leaderboard preserves the authored GAME SCORE column.")
 	await _verify_public_get_without_identity()
+	await _verify_grade_selector_and_pagination()
 	_finish()
 
 
@@ -95,6 +96,72 @@ func _verify_public_get_without_identity() -> void:
 	game_state.parent_id = previous_parent_id
 
 
+
+func _verify_grade_selector_and_pagination() -> void:
+	var root := get_tree().root
+	var http_api := root.get_node_or_null("HttpApi")
+	if http_api == null:
+		_expect(false, "Grade leaderboard UI test has a local HTTP stub target.")
+		return
+	http_api.name = "LeaderboardGradeOriginalHttpApi"
+	var stub := LocalLeaderboardHttpStub.new()
+	stub.name = "HttpApi"
+	stub.response = {
+		"ok": true,
+		"status": 200,
+		"body": {"entries": [{"rank": 1, "display_name": "Global QA Row", "grade": "Grade 2", "correct_answers": 30}]},
+	}
+	root.add_child(stub)
+	var packed := load("res://leaderboard_scene.tscn") as PackedScene
+	if packed == null:
+		_expect(false, "Leaderboard scene fixture is available.")
+		root.remove_child(stub)
+		stub.free()
+		http_api.name = "HttpApi"
+		return
+	var leaderboard := packed.instantiate() as Control
+	root.add_child(leaderboard)
+	await get_tree().process_frame
+	_expect(leaderboard.get_node_or_null("LayoutCanvas/GradeRankingSelector") is OptionButton, "Actual leaderboard scene builds one grade dropdown outside all ranking rows.")
+	_expect(leaderboard.get_node_or_null("LayoutCanvas/SelectGradeLabel") != null, "The grade dropdown has its SELECT GRADE label.")
+	_expect(leaderboard.get_node_or_null("LayoutCanvas/LeaderboardBG/LeaderboardPageControls") != null, "Actual leaderboard scene builds pagination below the table.")
+	_expect(stub.requests.size() == 1 and stub.requests[0].get("path", "") == "/api/game/leaderboard", "Only the existing public global leaderboard request is sent.")
+	var grade_selector := leaderboard.get_node("LayoutCanvas/GradeRankingSelector") as OptionButton
+	_expect(grade_selector.item_count == 6 and grade_selector.get_item_text(0) == "Grade 1" and grade_selector.get_item_text(5) == "Grade 6", "The dropdown contains exactly Grade 1 through Grade 6.")
+	grade_selector.item_selected.emit(3)
+	var unavailable := String((leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardStatusLabel") as Label).text)
+	_expect(unavailable == "Grade 4 rankings are currently unavailable.", "Grade-only API unavailability is concise, child-friendly, and never substitutes global results.")
+	var page_label := leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardPageControls/PageIndicator") as Label
+	var previous := leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardPageControls/PreviousPageButton") as Button
+	var next := leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardPageControls/NextPageButton") as Button
+	_expect(page_label.text == "PAGE 1 / 1" and previous.disabled and next.disabled, "Unavailable grade rankings expose one accurate page and disabled controls.")
+	_expect(stub.requests.size() == 1, "Changing grade does not issue an unsupported grade API request.")
+	var synthetic: Array = []
+	for rank in range(1, 13):
+		synthetic.append({"rank": rank, "display_name": "Synthetic Grade 4 %02d" % rank, "grade": "Grade 4", "correct_answers": 200 - rank})
+	_expect(bool(leaderboard.call("_set_grade_entries_for_qa", 4, synthetic)), "Editor-only QA fixture accepts twelve clearly synthetic rows.")
+	var rows := leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardRowsScroll/LeaderboardRows") as VBoxContainer
+	_expect(rows.get_child_count() == 6, "Synthetic grade page displays no more than six rows.")
+	if rows.get_child_count() == 6:
+		_expect((rows.get_child(0).get_node("Rank") as Label).text == "#1" and (rows.get_child(5).get_node("Rank") as Label).text == "#6", "Synthetic page 1 preserves ranks 1 through 6.")
+	_expect(page_label.text == "PAGE 1 / 2 • QA" and previous.disabled and not next.disabled, "Synthetic page 1 indicator and navigation states are correct.")
+	if not next.disabled:
+		next.pressed.emit()
+	_expect(rows.get_child_count() == 6, "Synthetic page 2 displays six rows.")
+	if rows.get_child_count() == 6:
+		_expect((rows.get_child(0).get_node("Rank") as Label).text == "#7" and (rows.get_child(5).get_node("Rank") as Label).text == "#12", "Synthetic page 2 preserves ranks 7 through 12.")
+	_expect(page_label.text == "PAGE 2 / 2 • QA" and not previous.disabled and next.disabled, "Synthetic page 2 indicator and navigation states are correct.")
+	grade_selector.item_selected.emit(4)
+	_expect(int(leaderboard.get("_selected_grade")) == 5 and int(leaderboard.get("_grade_page")) == 0, "Changing grade returns pagination to page 1.")
+	_expect(rows.get_child_count() == 0 and previous.disabled and next.disabled, "A grade without authoritative results clears rows and disables paging.")
+	_expect(page_label.text == "PAGE 1 / 1", "Unverified grades do not claim a second page exists.")
+	_expect(stub.requests.size() == 1, "Synthetic pagination and grade switching make no extra API calls.")
+	root.remove_child(leaderboard)
+	leaderboard.free()
+	root.remove_child(stub)
+	stub.free()
+	http_api.name = "HttpApi"
+
 func _function_block(source: String, signature: String) -> String:
 	var start := source.find(signature)
 	if start < 0:
@@ -104,7 +171,7 @@ func _function_block(source: String, signature: String) -> String:
 
 
 func _finish() -> void:
-	var result := {"passed": _failures.is_empty(), "failures": _failures}
+	var result := {"passed": _failures.is_empty(), "checks": _checks, "failures": _failures}
 	var result_file := FileAccess.open(RESULT_PATH, FileAccess.WRITE)
 	if result_file != null:
 		result_file.store_string(JSON.stringify(result))
@@ -115,7 +182,6 @@ func _finish() -> void:
 	for failure in _failures:
 		push_error(failure)
 	get_tree().quit(1)
-
 
 func _expect(condition: bool, message: String) -> void:
 	_checks += 1

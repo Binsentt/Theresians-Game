@@ -53,8 +53,7 @@ func _run() -> void:
 	_second_save_path = _run_directory.path_join(SECOND_SAVE_NAME)
 	_legacy_save_path = _run_directory.path_join(LEGACY_SAVE_NAME)
 	_malformed_save_path = _run_directory.path_join(MALFORMED_SAVE_NAME)
-	GameState.student_id = "001234"
-	GameState.parent_id = "009876"
+	_assert(GameState.establish_verified_player_session("001234", "009876"), "Synthetic Load Game identity is verified before UI rendering")
 	_prepare_fixture_saves()
 	if not GameState.has_method("delete_save"):
 		_fail("GameState must expose delete_save for selected local saves")
@@ -197,6 +196,13 @@ func _assert_delete_ui_contract() -> void:
 	var load_scene: Control = (load(LOAD_GAME_SCENE_PATH) as PackedScene).instantiate() as Control
 	add_child(load_scene)
 	await get_tree().process_frame
+	var world_picker := load_scene.get_node_or_null("LoadGameWorldPicker")
+	var select_world_button := world_picker.get_node_or_null("OverlayLayer/OverlayRoot/SelectWorldButton") as Button if world_picker != null else null
+	_assert(select_world_button != null, "Load Game exposes its world selector before the save list")
+	if select_world_button != null:
+		select_world_button.pressed.emit()
+		await get_tree().process_frame
+		await get_tree().process_frame
 	var confirmation := load_scene.get_node("DeleteSaveConfirmation") as ConfirmationDialog
 	var saves_container := load_scene.get_node("TextureRect/SavePanel/MarginContainer/Content/ScrollContainer/SavesContainer") as VBoxContainer
 	_assert(confirmation != null, "the actual Main Menu Load Game scene has a confirmation dialog")

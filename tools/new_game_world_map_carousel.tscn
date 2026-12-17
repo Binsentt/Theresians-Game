@@ -1,0 +1,162 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://tools/new_game_world_map_carousel.gd" id="1_carousel"]
+[ext_resource type="Texture2D" path="res://Images/popup.png" id="2_frame"]
+[ext_resource type="FontFile" path="res://Font/PressStart2P.ttf" id="3_font"]
+[ext_resource type="Script" path="res://tools/map_annotation_layer.gd" id="4_annotations"]
+
+[node name="NewGameWorldMapCarousel" type="Node"]
+script = ExtResource("1_carousel")
+
+[node name="OverlayLayer" type="CanvasLayer" parent="."]
+layer = 90
+
+[node name="OverlayRoot" type="Control" parent="OverlayLayer"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="Backdrop" type="TextureRect" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="BackdropTint" type="ColorRect" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.025, 0.045, 0.13, 0.48)
+mouse_filter = 2
+
+[node name="Frame" type="TextureRect" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+texture = ExtResource("2_frame")
+mouse_filter = 2
+
+[node name="Title" type="Label" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+theme_override_fonts/font = ExtResource("3_font")
+text = "WORLD MAP PREVIEW"
+horizontal_alignment = 1
+vertical_alignment = 1
+mouse_filter = 2
+
+[node name="Subtitle" type="Label" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+theme_override_fonts/font = ExtResource("3_font")
+text = "STARTING WORLD: OAKLEAF"
+horizontal_alignment = 1
+vertical_alignment = 1
+mouse_filter = 2
+
+[node name="MapPanel" type="Panel" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+mouse_filter = 2
+
+[node name="MapImage" type="TextureRect" parent="OverlayLayer/OverlayRoot/MapPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 8.0
+offset_top = 8.0
+offset_right = -8.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="MapAnnotations" type="Control" parent="OverlayLayer/OverlayRoot/MapPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 8.0
+offset_top = 8.0
+offset_right = -8.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("4_annotations")
+
+[node name="LeftArrow" type="Button" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+custom_minimum_size = Vector2(48, 48)
+text = "<"
+focus_mode = 0
+mouse_filter = 0
+
+[node name="RightArrow" type="Button" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+custom_minimum_size = Vector2(48, 48)
+text = ">"
+focus_mode = 0
+mouse_filter = 0
+
+[node name="WorldName" type="Label" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+theme_override_fonts/font = ExtResource("3_font")
+text = "OAKLEAF VILLAGE"
+horizontal_alignment = 1
+vertical_alignment = 1
+mouse_filter = 2
+
+[node name="WorldStatus" type="Label" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+theme_override_fonts/font = ExtResource("3_font")
+text = "UNLOCKED • STARTING WORLD"
+horizontal_alignment = 1
+vertical_alignment = 1
+mouse_filter = 2
+
+[node name="WorldHint" type="Label" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+theme_override_fonts/font = ExtResource("3_font")
+text = "AVAILABLE TO BEGIN YOUR JOURNEY"
+horizontal_alignment = 1
+vertical_alignment = 1
+mouse_filter = 2
+
+[node name="PageIndicators" type="HBoxContainer" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+theme_override_constants/separation = 11
+mouse_filter = 2
+
+[node name="SelectWorldButton" type="Button" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+visible = false
+custom_minimum_size = Vector2(180, 40)
+text = "VIEW SAVED GAMES"
+focus_mode = 0
+mouse_filter = 0
+
+[node name="Oakleaf" type="Panel" parent="OverlayLayer/OverlayRoot/PageIndicators"]
+custom_minimum_size = Vector2(14, 14)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="City" type="Panel" parent="OverlayLayer/OverlayRoot/PageIndicators"]
+custom_minimum_size = Vector2(14, 14)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Pinehill" type="Panel" parent="OverlayLayer/OverlayRoot/PageIndicators"]
+custom_minimum_size = Vector2(14, 14)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="CloseSlot" type="Control" parent="OverlayLayer/OverlayRoot"]
+layout_mode = 0
+mouse_filter = 2

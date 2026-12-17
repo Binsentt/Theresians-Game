@@ -73,24 +73,93 @@ func _verify_current_eight_digit_pair_and_tutorial() -> void:
 	_expect(_http.requests.size() == 1, "valid 8-digit submit emits exactly one request")
 	_expect(_request_matches(_current_student_id, "654321"), "valid 8-digit submit uses the canonical GET route and Parent query")
 	var name_input := wizard.get_node("NameGradeSelect/NameInput") as LineEdit
-	_expect(name_input.text == "Current QA Student" and not name_input.editable, "canonical Student name is applied and locked")
+	var name_label := wizard.get_node("NameGradeSelect/NameLabel") as Label
+	var grade_label := wizard.get_node("NameGradeSelect/GradeLabel") as Label
+	var grade_display := wizard.get_node("NameGradeSelect/GradeValue") as LineEdit
+	_expect(name_label.text == "STUDENT NAME" and name_input.text == "Current QA Student" and not name_input.editable, "verified Student name is displayed read-only under the STUDENT NAME label")
+	_expect(grade_label.text == "GRADE LEVEL" and grade_display.text == "Grade 4" and not grade_display.editable, "verified Grade 4 is displayed read-only under the GRADE LEVEL label")
 	_expect(String(wizard.get("selected_grade")) == "Grade 4", "canonical Grade is applied")
-	_expect((wizard.get_node("NameGradeSelect/Grade4") as BaseButton).disabled, "canonical Grade controls are locked")
-	_expect(bool(wizard.get("_step_transitioning")), "Play becomes visible during the short Name/Grade fade")
+	await _wait_for_transition(wizard)
+	var name_rect := name_input.get_global_rect()
+	var grade_rect := grade_display.get_global_rect()
+	var name_label_rect := name_label.get_global_rect()
+	var grade_label_rect := grade_label.get_global_rect()
+	var name_label_to_field := name_rect.position.y - name_label_rect.position.y
+	var grade_label_to_field := grade_rect.position.y - grade_label_rect.position.y
+	_expect(name_label_to_field > 0.0 and absf(name_label_to_field - grade_label_to_field) <= 1.0 and absf(name_label_rect.size.y - grade_label_rect.size.y) <= 1.0, "Grade label and field use the same visible spacing and label height as Student Name.")
+	_expect(absf(name_rect.position.x - grade_rect.position.x) <= 1.0 and absf(name_rect.size.x - grade_rect.size.x) <= 1.0, "Student Name and Grade fields retain matching horizontal alignment and width.")
+	_expect(absf(name_rect.size.y - grade_rect.size.y) <= 2.0 and name_input.editable == false and grade_display.editable == false, "Read-only fields retain matching compact heights.")
+	await RenderingServer.frame_post_draw
+	var screenshot_dir := ProjectSettings.globalize_path("user://qa_test_artifacts")
+	DirAccess.make_dir_recursive_absolute(screenshot_dir)
+	var screenshot_error := get_viewport().get_texture().get_image().save_png(screenshot_dir.path_join("new_game_grade_field_spacing.png"))
+	_expect(screenshot_error == OK, "Student Name and Grade spacing screenshot is saved under user-only QA artifacts.")
+	var grade_buttons_hidden := true
+	for grade_index in range(1, 7):
+		var grade_button := wizard.get_node("NameGradeSelect/Grade%d" % grade_index) as BaseButton
+		grade_buttons_hidden = grade_buttons_hidden and not grade_button.visible and grade_button.disabled
+	_expect(grade_buttons_hidden, "all six manual Grade controls are hidden and disabled in New Game")
+	_expect(not bool(wizard.get("_step_transitioning")), "the profile display transition completes before interaction")
 	print("NEW GAME TRACE: student_length=8 parent_length=6 selected_grade=Grade 4 method=GET route=/api/game/profile/check/[STUDENT]?parent_id=[PARENT] sent=true status=200")
 
-	var start_button := wizard.get_node("NameGradeSelect/Start") as BaseButton
-	var play_click := await _click_label_center(start_button)
-	_expect(String(play_click.get("hovered", "")).ends_with("/NameGradeSelect/Start"), "the visible PLAY label center resolves to the real Start button")
-	_expect(int(play_click.get("pressed_count", 0)) == 1, "a mouse click on the visible PLAY label emits the Play pressed signal once")
-	start_button.pressed.emit()
+	var next_button := wizard.get_node("NameGradeSelect/Start") as BaseButton
+	var next_label := next_button.get_node("Label") as Label
+	_expect(next_label.text == "NEXT", "the verified student-information step labels its action NEXT")
+	await _wait_for_transition(wizard)
+	var next_click := await _click_label_center(next_button)
+	_expect(String(next_click.get("hovered", "")).ends_with("/NameGradeSelect/Start"), "the visible NEXT label center resolves to the real button")
+	_expect(int(next_click.get("pressed_count", 0)) == 1, "one NEXT tap emits exactly one signal")
+	var carousel := wizard.get("_world_map_carousel") as Node
+	_expect(carousel != null and bool(carousel.get_node("OverlayLayer").visible), "NEXT opens the World Map Preview after profile verification")
+	_expect(get_tree().current_scene.scene_file_path == NEW_GAME, "NEXT does not start gameplay before a world is selected")
+	if carousel == null:
+		return
+	var select_world := carousel.get_node("OverlayLayer/OverlayRoot/SelectWorldButton") as Button
+	var world_status := carousel.get_node("OverlayLayer/OverlayRoot/WorldStatus") as Label
+	_expect(select_world.visible and not select_world.disabled and select_world.text == "START", "eligible Oakleaf shows an enabled START action on the map")
+	_expect(int(carousel.get("current_world_index")) == 0 and world_status.text == "AVAILABLE TO START", "New Game opens on the eligible Oakleaf world")
+	next_button.pressed.emit()
 	await get_tree().process_frame
-	_expect(await _wait_for_scene(LOADING, 240), "valid pair reaches canonical Loading")
-	_expect(await _wait_for_scene(PLAYER_HOUSE, 480), "valid pair reaches Player House tutorial entry")
-	_expect(_state.is_tutorial_active(), "Tutorial is active after the valid New Game transition")
-	_expect(String(_state.student_id) == _current_student_id and String(_state.parent_id) == "654321", "canonical linked identity is committed to GameState")
-	_expect(_remote.requests.size() == 1, "a rapid second Play activation cannot duplicate the start request")
+	_expect(wizard.get("_world_map_carousel") == carousel and bool(carousel.get_node("OverlayLayer").visible), "repeated NEXT does not create a duplicate game or carousel")
 
+	var right_arrow := carousel.get_node("OverlayLayer/OverlayRoot/RightArrow") as Button
+	right_arrow.pressed.emit()
+	await get_tree().create_timer(0.18).timeout
+	_expect(select_world.disabled and world_status.text == "LOCKED", "locked City remains unselectable in New Game")
+	select_world.pressed.emit()
+	await get_tree().process_frame
+	_expect(get_tree().current_scene.scene_file_path == NEW_GAME and _remote.requests.is_empty(), "attempting START on a locked world does not enter gameplay or request a session")
+	var left_arrow := carousel.get_node("OverlayLayer/OverlayRoot/LeftArrow") as Button
+	left_arrow.pressed.emit()
+	await get_tree().create_timer(0.18).timeout
+	_expect(not select_world.disabled and world_status.text == "AVAILABLE TO START", "returning to Oakleaf restores its eligible START action")
+
+	select_world.pressed.emit()
+	select_world.pressed.emit()
+	_expect(await _wait_for_scene(LOADING, 240), "selecting eligible Oakleaf starts the canonical Loading flow")
+	_expect(await _wait_for_scene(PLAYER_HOUSE, 480), "eligible Oakleaf starts the existing Player House tutorial entry")
+	_expect(_state.is_tutorial_active(), "Tutorial is active after the valid New Game transition")
+	var tutorial_npc := get_tree().current_scene.get_node_or_null("NPCTeacher")
+	_expect(tutorial_npc != null and tutorial_npc.has_method("start_tutorial"), "the loaded Player House exposes its canonical tutorial teacher")
+	if tutorial_npc != null and tutorial_npc.has_method("start_tutorial"):
+		tutorial_npc.call("start_tutorial")
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var tutorial_panel := get_tree().current_scene.get_node_or_null("CanvasLayer/Panel") as Control
+	_expect(tutorial_panel != null and tutorial_panel.visible, "the Player House tutorial dialogue is visible after the real New Game transition")
+	if tutorial_panel != null:
+		_expect(tutorial_panel.is_in_group("dialogue_ui"), "the shared HUD recognizes the Player House tutorial panel as dialogue")
+		var tutorial_next := tutorial_panel.get_node_or_null("Button") as BaseButton
+		_expect(tutorial_next != null and not tutorial_next.visible and tutorial_next.disabled, "the redundant tutorial NEXT button remains hidden and disabled")
+		var game_hud := get_tree().root.find_child("GameHUD", true, false) as CanvasLayer
+		var location_panel := game_hud.get("_location_panel") as Control if game_hud != null else null
+		_expect(location_panel != null and not location_panel.visible, "Current Location is hidden during the active tutorial dialogue")
+		var tutorial_artifacts := ProjectSettings.globalize_path("user://qa_test_artifacts")
+		DirAccess.make_dir_recursive_absolute(tutorial_artifacts)
+		var tutorial_capture_error := get_viewport().get_texture().get_image().save_png(tutorial_artifacts.path_join("tutorial_teacher_dialogue.png"))
+		_expect(tutorial_capture_error == OK, "the actual New Game tutorial dialogue screenshot is saved under user-only QA artifacts")
+	_expect(String(_state.student_id) == _current_student_id and String(_state.parent_id) == "654321", "canonical linked identity is committed to GameState")
+	_expect(_remote.requests.size() == 1, "duplicate world START activations create only one playtime request")
 
 func _verify_server_authorized_pair_is_not_blocked_by_a_stale_local_save() -> void:
 	_current_student_id = _unused_student_id(8)
@@ -104,15 +173,26 @@ func _verify_server_authorized_pair_is_not_blocked_by_a_stale_local_save() -> vo
 		return
 	_set_ids(wizard, _current_student_id, "654321")
 	await _press(wizard.get_node("StudentParentId/NextBtn") as BaseButton)
-	_expect(await _wait_for_visible(wizard.get_node("NameGradeSelect"), 240), "the server-authorized profile reaches Play even when a stale local save exists")
+	_expect(await _wait_for_visible(wizard.get_node("NameGradeSelect"), 240), "the server-authorized profile reaches the verified profile step despite a stale local save")
 	await _wait_for_transition(wizard)
 	_expect(not _state.finalize_new_game_registration(), "the default GameState finalization guard still protects an existing device-local save")
-	await _click_label_center(wizard.get_node("NameGradeSelect/Start") as BaseButton)
+	var playtime_count_before: int = _remote.requests.size()
+	var next_button := wizard.get_node("NameGradeSelect/Start") as BaseButton
+	_expect((next_button.get_node("Label") as Label).text == "NEXT", "stale-save flow uses NEXT before world selection")
+	await _click_label_center(next_button)
+	var carousel := wizard.get("_world_map_carousel") as Node
+	_expect(carousel != null and bool(carousel.get_node("OverlayLayer").visible), "stale-save flow reaches World Map Preview only after server profile verification")
+	if carousel == null:
+		_remove_local_fixture(fixture_path)
+		return
+	var select_world := carousel.get_node("OverlayLayer/OverlayRoot/SelectWorldButton") as Button
+	_expect(select_world.visible and not select_world.disabled and select_world.text == "START", "Oakleaf remains eligible for a server-authorized new game")
+	select_world.pressed.emit()
+	_expect(await _wait_for_scene(LOADING, 240), "server-authorized Oakleaf can replace the stale local save through the canonical Loading flow")
 	_remove_local_fixture(fixture_path)
-	_expect(await _wait_for_scene(LOADING, 240), "a server-authorized profile is not silently blocked by a stale local save")
 	_expect(await _wait_for_scene(PLAYER_HOUSE, 480), "the server-authorized profile reaches the Player House tutorial")
-
-
+	_expect(String(_state.student_id) == _current_student_id, "the server-authorized profile remains the active identity after stale-save replacement")
+	_expect(_remote.requests.size() == playtime_count_before + 1, "stale-save replacement adds exactly one playtime request")
 func _verify_six_digit_student_id_rejected() -> void:
 	_current_student_id = _unused_student_id(6)
 	var wizard := await _open_ids_step()
@@ -361,6 +441,10 @@ func _promote_to_root() -> void:
 	var tree := get_tree()
 	var harness := get_parent()
 	if tree != null and harness != null:
+		# Keep this test controller alive while its individual flows replace the
+		# Main Menu and New Game scenes below it.
+		if tree.current_scene == self:
+			tree.current_scene = null
 		harness.remove_child(self)
 		tree.root.add_child(self)
 

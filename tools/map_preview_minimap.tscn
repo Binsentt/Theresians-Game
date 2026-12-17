@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/map_runtime_art_preview.gd" id="1_preview"]
+
+[node name="MapDesignPreview" type="Node"]
+script = ExtResource("1_preview")
+preview_mode = "minimap"

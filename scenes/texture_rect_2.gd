@@ -15,6 +15,7 @@ enum RegistrationStep { GENDER, IDS, NAME_GRADE }
 @onready var ids_next_btn: TextureButton = $StudentParentId/NextBtn
 
 @onready var name_input: LineEdit = $NameGradeSelect/NameInput
+@onready var grade_display: LineEdit = $NameGradeSelect/GradeValue
 @onready var start_btn: TextureButton = $NameGradeSelect/Start
 @onready var validation_panel: PanelContainer = $ValidationPanel
 @onready var validation_label: Label = $ValidationPanel/MarginContainer/ValidationLabel
@@ -31,6 +32,9 @@ enum RegistrationStep { GENDER, IDS, NAME_GRADE }
 const MAIN_MENU_SCENE_PATH := "res://scenes/main_menu.tscn"
 const PLAYER_HOUSE_SCENE_PATH := "res://interiors/player_house.tscn"
 const LOADING_SCENE_PATH := "res://scenes/loading_screen.tscn"
+const WORLD_MAP_CAROUSEL_SCENE := preload("res://tools/new_game_world_map_carousel.tscn")
+const STARTING_WORLD_KEY := "oakleaf"
+const STARTING_WORLD_SCENE_PATH := "res://scenes/oak_leaf_village.tscn"
 const SLOW_PLAYTIME_REQUEST_FEEDBACK_DELAY_SECONDS := 0.75
 const LoadingScreenController := preload("res://scripts/loading_screen.gd")
 const GRADE_LABELS := {
@@ -54,6 +58,8 @@ var _canonical_identity_locked := false
 var _canonical_student_name := ""
 var _canonical_grade := ""
 var _canonical_section := ""
+var _world_map_carousel: Node
+var _world_selection_open := false
 
 var male_tween: Tween
 var female_tween: Tween
@@ -86,10 +92,77 @@ func _ready() -> void:
 	for btn in grade_buttons:
 		btn.pivot_offset = btn.size / 2.0
 
+	_prepare_read_only_profile_fields()
 	_connect_signals()
 	_apply_gender_visuals()
 	_apply_grade_visuals()
 	_show_initial_gender()
+
+func _prepare_read_only_profile_fields() -> void:
+	for field in [name_input, grade_display]:
+		field.editable = false
+		field.focus_mode = Control.FOCUS_NONE
+		field.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		field.select_all_on_focus = false
+	for button in grade_buttons:
+		button.hide()
+		button.disabled = true
+
+
+func _fit_profile_display(field: LineEdit, value: String) -> void:
+	field.text = value
+	var font := field.get_theme_font("font")
+	var available_width := maxf(1.0, field.size.x - 28.0)
+	var font_size := 20
+	while font != null and font_size > 14 and font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x > available_width:
+		font_size -= 1
+	field.add_theme_font_size_override("font_size", font_size)
+
+
+func _open_new_game_world_map() -> void:
+	if not _canonical_identity_locked or _canonical_student_name.is_empty() or _canonical_grade not in GameState.VALID_REGISTRATION_GRADES:
+		_show_validation("Verify the Student profile before choosing a world.")
+		return
+	if _world_selection_open:
+		return
+	if _world_map_carousel == null or not is_instance_valid(_world_map_carousel):
+		_world_map_carousel = WORLD_MAP_CAROUSEL_SCENE.instantiate()
+		_world_map_carousel.name = "NewGameWorldMapCarousel"
+		get_tree().current_scene.add_child(_world_map_carousel)
+		var selected_callable := Callable(self, "_on_new_game_world_selected")
+		var cancel_callable := Callable(self, "_on_new_game_map_cancelled")
+		if _world_map_carousel.has_signal("new_game_world_selected"):
+			_world_map_carousel.connect("new_game_world_selected", selected_callable)
+		if _world_map_carousel.has_signal("new_game_selection_cancelled"):
+			_world_map_carousel.connect("new_game_selection_cancelled", cancel_callable)
+	var backdrop := load("res://Images/Background-Menu.png") as Texture2D
+	_world_map_carousel.call("initialize_for_new_game", backdrop, {"oakleaf": true})
+	_world_selection_open = true
+
+
+func _on_next_pressed() -> void:
+	if _play_transitioning or _step_transitioning:
+		return
+	if not _canonical_identity_locked:
+		_show_validation("Verify the Student profile before continuing.")
+		return
+	_animate_button(start_btn, pressed_scale, press_duration)
+	_sync_form_to_registration()
+	_hide_validation()
+	_open_new_game_world_map()
+
+
+func _on_new_game_map_cancelled() -> void:
+	_world_selection_open = false
+	if name_grade_panel != null:
+		name_grade_panel.visible = true
+
+
+func _on_new_game_world_selected(world_key: String, world_scene_path: String) -> void:
+	_world_selection_open = false
+	call_deferred("_on_start_pressed", world_key, world_scene_path)
+
 
 func _connect_signals() -> void:
 	if not male_btn.pressed.is_connected(_on_male_btn_pressed):
@@ -110,8 +183,8 @@ func _connect_signals() -> void:
 		gender_continue_btn.pressed.connect(_on_gender_continue_pressed)
 	if not ids_next_btn.pressed.is_connected(_on_ids_next_pressed):
 		ids_next_btn.pressed.connect(_on_ids_next_pressed)
-	if not start_btn.pressed.is_connected(_on_start_pressed):
-		start_btn.pressed.connect(_on_start_pressed)
+	if not start_btn.pressed.is_connected(_on_next_pressed):
+		start_btn.pressed.connect(_on_next_pressed)
 
 	if not student_id_input.text_changed.is_connected(_on_student_id_changed):
 		student_id_input.text_changed.connect(_on_student_id_changed)
@@ -397,6 +470,8 @@ func _validate_ids_with_backend() -> Dictionary:
 	var canonical_grade := String(canonical_profile.get("grade_level", "")).strip_edges()
 	if canonical_name.is_empty() or canonical_grade not in GameState.VALID_REGISTRATION_GRADES:
 		return {"ok": false, "error": "Unable to verify the linked Student profile. Please try again."}
+	if not GameState.establish_verified_player_session(student_id_input.text, parent_id_input.text):
+		return {"ok": false, "error": "Unable to establish the verified Student session. Please try again."}
 
 	return {
 		"ok": true,
@@ -414,6 +489,9 @@ func _apply_canonical_profile(profile: Variant, learning_cycle: Variant = {}) ->
 	var canonical_section_value: Variant = profile.get("section", null)
 	_canonical_student_name = canonical_name
 	_canonical_grade = canonical_grade
+	grade_display.text = _canonical_grade
+	_fit_profile_display(name_input, _canonical_student_name)
+	_fit_profile_display(grade_display, _canonical_grade)
 	_canonical_section = "" if canonical_section_value == null else String(canonical_section_value).strip_edges()
 	name_input.text = _canonical_student_name
 	selected_grade = _canonical_grade
@@ -429,9 +507,15 @@ func _apply_canonical_profile(profile: Variant, learning_cycle: Variant = {}) ->
 
 func _set_canonical_identity_lock(locked: bool) -> void:
 	_canonical_identity_locked = locked
-	name_input.editable = not locked
+	name_input.editable = false
+	grade_display.editable = false
+	name_input.focus_mode = Control.FOCUS_NONE
+	grade_display.focus_mode = Control.FOCUS_NONE
+	name_input.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grade_display.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for btn in grade_buttons:
-		btn.disabled = locked
+		btn.hide()
+		btn.disabled = true
 
 func _registration_api_error(result: Dictionary, fallback: String) -> String:
 	var body: Variant = result.get("body", {})
@@ -501,7 +585,14 @@ func _on_start_hover() -> void:
 func _on_start_exit() -> void:
 	_animate_button(start_btn, normal_scale, release_duration)
 
-func _on_start_pressed() -> void:
+func _on_start_pressed(world_key: String, world_scene_path: String) -> void:
+	if world_key != STARTING_WORLD_KEY or world_scene_path != STARTING_WORLD_SCENE_PATH:
+		_show_validation("That world is not eligible for this new game.")
+		return
+	if not _canonical_identity_locked:
+		_show_validation("Verify the Student profile before starting.")
+		return
+	var start_scene_path := PLAYER_HOUSE_SCENE_PATH if world_key == STARTING_WORLD_KEY else world_scene_path
 	if OS.is_debug_build():
 		print("NEW GAME PLAY SIGNAL: handler=_on_start_pressed profile_accepted=%s canonical_profile_stored=%s gender=%s grade=%s button_disabled=%s step_transitioning=%s pending_play=%s" % [
 			str(_canonical_identity_locked),
@@ -588,18 +679,18 @@ func _on_start_pressed() -> void:
 		return
 
 	GameState.queue_scene_spawn(
-		GameState.START_SCENE_PATH,
-		GameState.get_scene_fallback_spawn(GameState.START_SCENE_PATH),
+		start_scene_path,
+		GameState.get_scene_fallback_spawn(start_scene_path),
 		"down"
 	)
 
 	var next_scene_path := LOADING_SCENE_PATH if ResourceLoader.exists(LOADING_SCENE_PATH) else PLAYER_HOUSE_SCENE_PATH
 	if next_scene_path == LOADING_SCENE_PATH:
-		LoadingScreenController.prepare_new_game(PLAYER_HOUSE_SCENE_PATH)
+		LoadingScreenController.prepare_new_game(start_scene_path)
 	else:
 		LoadingScreenController.cancel_pending_request()
 	if OS.is_debug_build():
-		print("NEW GAME PLAY TRANSITION: requested_scene=%s loading_target=%s" % [next_scene_path, PLAYER_HOUSE_SCENE_PATH])
+		print("NEW GAME PLAY TRANSITION: selected_world=%s requested_scene=%s loading_target=%s" % [world_key, next_scene_path, start_scene_path])
 	var result := get_tree().change_scene_to_file(next_scene_path)
 	if OS.is_debug_build():
 		print("NEW GAME PLAY TRANSITION RESULT: code=%d fired=%s" % [result, str(result == OK)])
@@ -668,6 +759,9 @@ func _focus_first_invalid_field(validation_error: String) -> void:
 
 func handle_back() -> void:
 	if _step_transitioning or _play_transitioning:
+		return
+	if _world_selection_open and _world_map_carousel != null and is_instance_valid(_world_map_carousel):
+		_world_map_carousel.call("_close_preview")
 		return
 
 	_sync_form_to_registration()
