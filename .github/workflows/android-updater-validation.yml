@@ -1,0 +1,110 @@
+name: Android Updater Validation
+
+on:
+  pull_request:
+    branches:
+      - android-release
+  push:
+    branches:
+      - codex/android-auto-updater-20261216
+permissions:
+  contents: read
+
+concurrency:
+  group: android-updater-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  updater-tests:
+    name: Godot updater tests and native plugin build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact candidate
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Compile native Android plugin AARs
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p android/updater-plugin \
+            :plugin:copyDebugAARToGodot \
+            :plugin:copyReleaseAARToGodot \
+            --no-daemon
+          test -s addons/AndroidUpdateBridge/bin/debug/AndroidUpdateBridge-debug.aar
+          test -s addons/AndroidUpdateBridge/bin/release/AndroidUpdateBridge-release.aar
+          unzip -l addons/AndroidUpdateBridge/bin/release/AndroidUpdateBridge-release.aar | grep -F 'classes.jar'
+
+      - name: Download and verify Godot 4.6.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot"
+          archive="$RUNNER_TEMP/godot/Godot_v4.6.1-stable_linux.x86_64.zip"
+          curl --fail --location --retry 3 --silent --show-error \
+            --output "$archive" \
+            https://github.com/godotengine/godot/releases/download/4.6.1-stable/Godot_v4.6.1-stable_linux.x86_64.zip
+          echo "cecd0cb6b55e931318a9d7237dc4197d69ea914966787a454808523626e2789f  $archive" | sha256sum --check --status
+          unzip -q "$archive" -d "$RUNNER_TEMP/godot"
+          godot="$RUNNER_TEMP/godot/Godot_v4.6.1-stable_linux.x86_64"
+          chmod +x "$godot"
+          version="$($godot --version)"
+          case "$version" in
+            4.6.1.stable.official.*) ;;
+            *) echo "Unexpected Godot version: $version" >&2; exit 1 ;;
+          esac
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
+
+      - name: Create isolated Godot plugin and updater test project
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_project="$RUNNER_TEMP/android-updater-validation"
+          mkdir -p "$test_project/scripts" "$test_project/ui" "$test_project/tools" "$test_project/addons/AndroidUpdateBridge" "$test_project/Images" "$test_project/Font"
+          cp scripts/android_update_manager.gd scripts/android_update_manifest_validator.gd "$test_project/scripts/"
+          cp ui/android_update_dialog.gd "$test_project/ui/"
+          cp tools/android_update_manifest_test.gd "$test_project/tools/"
+          cp Images/popup.png "$test_project/Images/"
+          cp Font/PressStart2P.ttf "$test_project/Font/"
+          cp addons/AndroidUpdateBridge/plugin.cfg addons/AndroidUpdateBridge/export_plugin.gd "$test_project/addons/AndroidUpdateBridge/"
+          cat > "$test_project/project.godot" <<'EOF'
+          config_version=5
+          [application]
+          config/name="Android Updater Validation"
+          [autoload]
+          AndroidUpdateManager="*res://scripts/android_update_manager.gd"
+          [editor_plugins]
+          enabled=PackedStringArray("res://addons/AndroidUpdateBridge/plugin.cfg")
+          EOF
+          echo "ANDROID_UPDATER_TEST_PROJECT=$test_project" >> "$GITHUB_ENV"
+
+      - name: Parse the enabled Godot Android export plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path "$ANDROID_UPDATER_TEST_PROJECT" --editor --quit
+
+      - name: Run secure update manifest validation tests
+        env:
+          ANDROID_UPDATER_TEST_FILE: ${{ runner.temp }}/android-update-integrity-test.bin
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path "$ANDROID_UPDATER_TEST_PROJECT" --script res://tools/android_update_manifest_test.gd
+
