@@ -23,9 +23,6 @@ const POPUP_SAFE_MARGIN := Vector2(24.0, 24.0)
 const SETTINGS_COMPOSITION_SIZE := Vector2(1008.0, 680.0)
 const SETTINGS_BUTTON_SIZE := Vector2(52.0, 52.0)
 const SETTINGS_BUTTON_TOP_RIGHT_MARGIN := Vector2(16.0, 12.0)
-const COMPACT_GRABBER_SIZE := Vector2i(30, 29)
-const GRABBER_TEXTURE: Texture2D = preload("res://Images/grabber.png")
-
 @onready var settings_button: Button = $"Settings-Logo-Button"
 @onready var settings_popup: Control = $SettingsPopup
 @onready var popup_texture: TextureRect = $SettingsPopup/TextureRect
@@ -57,7 +54,6 @@ func _ready() -> void:
 
 	_configure_button_positions()
 	_configure_action_buttons()
-	_configure_compact_volume_sliders()
 	_configure_popup()
 	_configure_save_toast()
 	_build_exit_dialog()
@@ -107,22 +103,6 @@ func _configure_action_buttons() -> void:
 		var label := get_node_or_null(label_path) as Label
 		if label != null:
 			label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-
-func _configure_compact_volume_sliders() -> void:
-	# Keep the existing gold-and-blue orb art while matching the authored 220×30
-	# slider control, so neither the visual knob nor its hitbox reaches adjacent UI.
-	var compact_grabber := _create_compact_grabber()
-	for slider: HSlider in [music_slider, sfx_slider]:
-		slider.add_theme_icon_override(&"grabber", compact_grabber)
-		slider.add_theme_icon_override(&"grabber_highlight", compact_grabber)
-		slider.add_theme_icon_override(&"grabber_disabled", compact_grabber)
-
-
-func _create_compact_grabber() -> ImageTexture:
-	var image := GRABBER_TEXTURE.get_image()
-	image.resize(COMPACT_GRABBER_SIZE.x, COMPACT_GRABBER_SIZE.y, Image.INTERPOLATE_NEAREST)
-	return ImageTexture.create_from_image(image)
 
 
 func _configure_popup() -> void:
@@ -189,6 +169,14 @@ func _connect_controls() -> void:
 		music_slider.value_changed.connect(_on_music_volume_changed)
 	if not sfx_slider.value_changed.is_connected(_on_sfx_volume_changed):
 		sfx_slider.value_changed.connect(_on_sfx_volume_changed)
+	if not music_slider.drag_ended.is_connected(_on_volume_drag_ended):
+		music_slider.drag_ended.connect(_on_volume_drag_ended)
+	if not sfx_slider.drag_ended.is_connected(_on_volume_drag_ended):
+		sfx_slider.drag_ended.connect(_on_volume_drag_ended)
+	if not music_slider.focus_exited.is_connected(_on_volume_focus_exited):
+		music_slider.focus_exited.connect(_on_volume_focus_exited)
+	if not sfx_slider.focus_exited.is_connected(_on_volume_focus_exited):
+		sfx_slider.focus_exited.connect(_on_volume_focus_exited)
 	if GameState.has_signal("save_created") and not GameState.save_created.is_connected(_on_save_created):
 		GameState.save_created.connect(_on_save_created)
 	if not _exit_dialog.confirmed.is_connected(_on_exit_confirmed):
@@ -422,6 +410,16 @@ func _on_music_volume_changed(value: float) -> void:
 
 func _on_sfx_volume_changed(value: float) -> void:
 	AudioSettingsManager.set_sfx_volume(value, false)
+
+
+func _on_volume_drag_ended(value_changed: bool) -> void:
+	if value_changed:
+		AudioSettingsManager.save_settings()
+
+
+func _on_volume_focus_exited() -> void:
+	AudioSettingsManager.save_settings()
+
 
 func _sync_volume_controls() -> void:
 	music_slider.set_value_no_signal(AudioSettingsManager.get_music_volume())

@@ -86,6 +86,11 @@ func _run() -> void:
 
 func _test_scene(case_data: Dictionary, victory: bool) -> void:
 	var label := String(case_data.scene) + (" victory" if victory else " defeat")
+	# Each case is an isolated synthetic battle. Restore the shared autoload's
+	# fixture lives before attaching PlayerHealth; defeat cases intentionally end
+	# at zero and must not leak that state into the next independent scene case.
+	_game_state.max_lives = 3
+	_game_state.current_lives = 3
 	var packed := load(SCENE_DIRECTORY + String(case_data.scene)) as PackedScene
 	_expect(packed != null, label + ": original scene loads")
 	if packed == null:

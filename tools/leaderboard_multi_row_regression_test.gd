@@ -115,7 +115,7 @@ func _assert_overflow_rows_scroll(leaderboard: Control, stub: LocalLeaderboardSt
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var rows := _rows(leaderboard)
-	var scroll := leaderboard.get_node_or_null("LeaderboardBG/LeaderboardRowsScroll") as ScrollContainer
+	var scroll := leaderboard.get_node_or_null("LayoutCanvas/LeaderboardBG/LeaderboardRowsScroll") as ScrollContainer
 	_expect(rows != null and rows.get_child_count() == 7, "A longer collection retains every reusable row.")
 	_expect(scroll != null and scroll.size.y > 0.0, "Leaderboard uses a bounded internal scroll region for rows.")
 	if scroll != null:
@@ -141,7 +141,7 @@ func _assert_refresh_replaces_all_rows(leaderboard: Control, stub: LocalLeaderbo
 
 
 func _rows(leaderboard: Control) -> VBoxContainer:
-	return leaderboard.get_node_or_null("LeaderboardBG/LeaderboardRowsScroll/LeaderboardRows") as VBoxContainer
+	return leaderboard.get_node_or_null("LayoutCanvas/LeaderboardBG/LeaderboardRowsScroll/LeaderboardRows") as VBoxContainer
 
 
 func _row_label(rows: VBoxContainer, row_index: int, label_name: String) -> String:

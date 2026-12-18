@@ -214,16 +214,16 @@ func _entry(display_name: String, game_score_value: Variant, progress_value: Var
 
 
 func _rows(leaderboard: Control) -> VBoxContainer:
-	return leaderboard.get_node_or_null("LeaderboardBG/LeaderboardRowsScroll/LeaderboardRows") as VBoxContainer
+	return leaderboard.get_node_or_null("LayoutCanvas/LeaderboardBG/LeaderboardRowsScroll/LeaderboardRows") as VBoxContainer
 
 
 func _status_label(leaderboard: Control) -> String:
-	var label := leaderboard.get_node_or_null("LeaderboardBG/LeaderboardStatusLabel") as Label
+	var label := leaderboard.get_node_or_null("LayoutCanvas/LeaderboardBG/LeaderboardStatusLabel") as Label
 	return label.text if label != null else ""
 
 
 func _assert_final_columns(leaderboard: Control) -> void:
-	var background := leaderboard.get_node_or_null("LeaderboardBG")
+	var background := leaderboard.get_node_or_null("LayoutCanvas/LeaderboardBG")
 	var expected := {
 		"NumberLbl": "NO.",
 		"NameLbl": "NAME",

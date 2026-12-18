@@ -11,6 +11,10 @@ var _qa_directory := ""
 var _created_qa_directory := false
 var _previous_save_directory := ""
 var _settings_screenshot_path := ""
+var _audio_settings_file_existed := false
+var _audio_settings_file_bytes := PackedByteArray()
+var _audio_settings_music_before := 0.8
+var _audio_settings_sfx_before := 0.8
 var _action_click_counts: Dictionary = {}
 
 
@@ -23,6 +27,7 @@ func _run() -> void:
 		push_error("Settings QA refused to run without local-only startup selected before autoload initialization.")
 		get_tree().quit(1)
 		return
+	_capture_audio_settings_state()
 	# Force all activity into local QA before writing any test save or opening a
 	# scene with gameplay-side integrations.
 	HttpApi.enable_local_qa_mode("http://127.0.0.1:5000")
@@ -71,6 +76,7 @@ func _run() -> void:
 	_assert_child_labels_do_not_intercept(settings)
 	_assert_confirmation_theme_and_modal_flags(settings)
 	await _assert_button_and_slider_input_isolation(settings)
+	await _assert_volume_range_drag_and_persistence(settings)
 	await _assert_modal_blocks_background(settings)
 	var load_button := settings.get_node("SettingsPopup/TextureRect/LoadGameBtn") as Button
 	_assert(load_button.disabled, "Load Game is disabled when only a hidden checkpoint exists")
@@ -118,6 +124,7 @@ func _run() -> void:
 
 	_cleanup_qa_fixture()
 	GameState.set("_save_directory", _previous_save_directory)
+	_restore_audio_settings_state()
 	await _finish()
 
 
@@ -152,6 +159,8 @@ func _assert_authored_geometry_preserved(settings: Control) -> void:
 	for path in ["SettingsPopup/TextureRect/MusicVolume", "SettingsPopup/TextureRect/SfxVolume"]:
 		var slider := settings.get_node(path) as HSlider
 		_assert(slider.custom_minimum_size == Vector2(220, 30), "%s hitbox matches the compact visible 220×30 slider" % slider.name)
+		var grabber := slider.get_theme_icon(&"grabber") as Texture2D
+		_assert(grabber != null and grabber.get_size() == Vector2(30, 29), "%s uses the original gold grabber at the compact 30×29 size in Editor and runtime" % slider.name)
 	_assert_authored_button_stack_spacing(settings)
 	_assert_volume_labels_clear_of_controls(settings)
 
@@ -249,19 +258,35 @@ func _assert_action_button_artwork_fills_hitboxes(settings: Control) -> void:
 
 func _assert_volume_track_art_fills_hitboxes(settings: Control) -> void:
 	var panel := settings.get_node("SettingsPopup/TextureRect") as Control
+	var menu := (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	var menu_slider := menu.get_node("OptionsPopup/TextureRect/MusicVolume") as HSlider
+	var reference_style := menu_slider.get_theme_stylebox("slider") as StyleBoxTexture
+	_assert(reference_style != null and reference_style.texture == load("res://Images/slide bar.png"), "Main Menu reference uses the original blue-and-gold slider track")
 	for slider_name in ["MusicVolume", "SfxVolume"]:
 		var slider := panel.get_node(slider_name) as HSlider
-		var track := panel.get_node("%sTrack" % slider_name) as TextureRect
-		_assert(track != null and track.texture == load("res://Images/slide bar.png"), "%s uses the existing fantasy slider-rail texture" % slider_name)
-		if track == null:
+		var style := slider.get_theme_stylebox("slider") as StyleBoxTexture
+		_assert(panel.get_node_or_null("%sTrack" % slider_name) == null, "%s uses one HSlider track instead of a duplicate stretched TextureRect" % slider_name)
+		_assert(style != null and style.texture == reference_style.texture, "%s reuses the exact Main Menu track texture" % slider_name)
+		if style == null or reference_style == null:
 			continue
-		_assert(track.mouse_filter == Control.MOUSE_FILTER_IGNORE, "%s rail artwork never intercepts slider/action input" % slider_name)
-		_assert(track.get_global_rect().is_equal_approx(slider.get_global_rect()), "%s artwork fills exactly its 220×30 slider hitbox" % slider_name)
-		_assert(track.get_index() < slider.get_index(), "%s rail is drawn behind its interactive slider" % slider_name)
+		_assert(style.expand_margin_left == reference_style.expand_margin_left and style.expand_margin_right == reference_style.expand_margin_right and style.expand_margin_top == reference_style.expand_margin_top and style.expand_margin_bottom == reference_style.expand_margin_bottom, "%s uses the exact Main Menu StyleBoxTexture expansion margins" % slider_name)
+		_assert(style.texture_margin_left == reference_style.texture_margin_left and style.texture_margin_right == reference_style.texture_margin_right and style.texture_margin_top == reference_style.texture_margin_top and style.texture_margin_bottom == reference_style.texture_margin_bottom, "%s preserves the Main Menu texture margins and cap rendering" % slider_name)
+		_assert(style.axis_stretch_horizontal == reference_style.axis_stretch_horizontal and style.axis_stretch_vertical == reference_style.axis_stretch_vertical, "%s preserves the Main Menu StyleBoxTexture stretch mode" % slider_name)
+	menu.free()
 
 
 func _assert_responsive_settings_layout(settings: Control) -> void:
-	var viewport_sizes := [Vector2i(1215, 545), Vector2i(640, 360), Vector2i(844, 390), Vector2i(915, 412), Vector2i(360, 640)]
+	var viewport_sizes := [
+		Vector2i(1215, 545),
+		Vector2i(960, 540),
+		Vector2i(1080, 540),
+		Vector2i(1170, 540),
+		Vector2i(1200, 540),
+		Vector2i(640, 360),
+		Vector2i(844, 390),
+		Vector2i(915, 412),
+		Vector2i(360, 640),
+	]
 	var texture_rect := settings.get_node("SettingsPopup/TextureRect") as Control
 	var popup := settings.get_node("SettingsPopup") as Control
 	var action_names := ["ResumeBtn", "SaveBtn", "LoadGameBtn", "ExitBtn"]
@@ -387,6 +412,92 @@ func _dispatch_slider_drag(slider: HSlider) -> void:
 	release.button_index = MOUSE_BUTTON_LEFT
 	release.position = motion.position
 	release.pressed = false
+	Input.parse_input_event(release)
+	await get_tree().process_frame
+
+
+func _capture_audio_settings_state() -> void:
+	_audio_settings_music_before = AudioSettingsManager.get_music_volume()
+	_audio_settings_sfx_before = AudioSettingsManager.get_sfx_volume()
+	_audio_settings_file_existed = FileAccess.file_exists(AudioSettingsManager.CONFIG_PATH)
+	_audio_settings_file_bytes = FileAccess.get_file_as_bytes(AudioSettingsManager.CONFIG_PATH) if _audio_settings_file_existed else PackedByteArray()
+
+
+func _restore_audio_settings_state() -> void:
+	if _audio_settings_file_existed:
+		var file := FileAccess.open(AudioSettingsManager.CONFIG_PATH, FileAccess.WRITE)
+		if file != null:
+			file.store_buffer(_audio_settings_file_bytes)
+		else:
+			_failures.append("Could not restore the pre-test local audio settings file")
+	elif FileAccess.file_exists(AudioSettingsManager.CONFIG_PATH):
+		var remove_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(AudioSettingsManager.CONFIG_PATH))
+		if remove_error != OK:
+			_failures.append("Could not remove the test-created local audio settings file")
+	AudioSettingsManager.set_music_volume(_audio_settings_music_before, false)
+	AudioSettingsManager.set_sfx_volume(_audio_settings_sfx_before, false)
+
+
+func _assert_volume_range_drag_and_persistence(settings: Control) -> void:
+	var music := settings.get_node("SettingsPopup/TextureRect/MusicVolume") as HSlider
+	var sfx := settings.get_node("SettingsPopup/TextureRect/SfxVolume") as HSlider
+	for value in [0.0, 0.5, 1.0]:
+		music.value = value
+		sfx.value = value
+		await get_tree().process_frame
+		_assert(is_equal_approx(AudioSettingsManager.get_music_volume(), value), "Music slider applies the %s endpoint/midpoint" % str(value))
+		_assert(is_equal_approx(AudioSettingsManager.get_sfx_volume(), value), "SFX slider applies the %s endpoint/midpoint" % str(value))
+		var music_bus := AudioServer.get_bus_index("Music")
+		var sfx_bus := AudioServer.get_bus_index("SFX")
+		var expected_db := -80.0 if value <= 0.001 else linear_to_db(value)
+		_assert(music_bus >= 0 and is_equal_approx(AudioServer.get_bus_volume_db(music_bus), expected_db), "Music bus follows the slider at %s" % str(value))
+		_assert(sfx_bus >= 0 and is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), expected_db), "SFX bus follows the slider at %s" % str(value))
+
+	music.set_value_no_signal(_audio_settings_music_before)
+	sfx.set_value_no_signal(_audio_settings_sfx_before)
+	AudioSettingsManager.set_music_volume(_audio_settings_music_before, false)
+	AudioSettingsManager.set_sfx_volume(_audio_settings_sfx_before, false)
+	var starting_value := music.value
+	await _dispatch_touch_slider_drag(music, 0.35)
+	_assert(not is_equal_approx(music.value, starting_value), "A touch drag adjusts Music volume")
+	_assert(is_equal_approx(AudioSettingsManager.get_music_volume(), music.value), "Touch dragging updates the live Music bus and manager value")
+	var saved := ConfigFile.new()
+	var saved_error := saved.load(AudioSettingsManager.CONFIG_PATH)
+	_assert(saved_error == OK and is_equal_approx(float(saved.get_value("audio", "music_volume", -1.0)), music.value), "A completed touch drag persists the Music volume")
+	_assert(saved_error == OK and is_equal_approx(float(saved.get_value("audio", "sfx_volume", -1.0)), _audio_settings_sfx_before), "A completed touch drag preserves the SFX volume")
+	music.set_value_no_signal(_audio_settings_music_before)
+	sfx.set_value_no_signal(_audio_settings_sfx_before)
+	AudioSettingsManager.set_music_volume(_audio_settings_music_before, false)
+	AudioSettingsManager.set_sfx_volume(_audio_settings_sfx_before, false)
+	AudioSettingsManager.load_settings()
+	_assert(is_equal_approx(AudioSettingsManager.get_music_volume(), float(saved.get_value("audio", "music_volume", -1.0))), "Saved Music volume reloads after UI adjustment")
+	AudioSettingsManager.set_music_volume(_audio_settings_music_before, false)
+	AudioSettingsManager.set_sfx_volume(_audio_settings_sfx_before, false)
+
+
+func _dispatch_touch_slider_drag(slider: HSlider, target_value: float) -> void:
+	var rect := slider.get_global_rect()
+	var icon := slider.get_theme_icon(&"grabber")
+	var inset := icon.get_size().x * 0.5 if icon != null else 0.0
+	var usable_width := maxf(rect.size.x - inset * 2.0, 1.0)
+	var start := Vector2(rect.position.x + inset + usable_width * slider.value, rect.get_center().y)
+	var finish := Vector2(rect.position.x + inset + usable_width * target_value, rect.get_center().y)
+	var press := InputEventScreenTouch.new()
+	press.index = 61
+	press.pressed = true
+	press.position = start
+	Input.parse_input_event(press)
+	await get_tree().process_frame
+	var drag := InputEventScreenDrag.new()
+	drag.index = 61
+	drag.position = finish
+	drag.relative = finish - start
+	Input.parse_input_event(drag)
+	await get_tree().process_frame
+	var release := InputEventScreenTouch.new()
+	release.index = 61
+	release.pressed = false
+	release.position = finish
 	Input.parse_input_event(release)
 	await get_tree().process_frame
 

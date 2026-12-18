@@ -84,11 +84,16 @@ func _run() -> void:
 
 	await _press(wizard.get_node("StudentParentId/NextBtn") as BaseButton)
 	await _wait_seconds(0.5)
-	_assert(wizard.get_node("NameGradeSelect").visible, "a validated canonical profile reveals the existing Start confirmation")
+	_assert(wizard.get_node("NameGradeSelect").visible, "validated canonical profile reveals the read-only student information step")
 	var name_input: LineEdit = wizard.get_node("NameGradeSelect/NameInput")
-	_assert(name_input.text == "Ava Santos", "canonical Student name fills the confirmation step")
-	_assert(not name_input.editable, "canonical Student name remains locked")
-	_assert((wizard.get_node("NameGradeSelect/Grade3") as BaseButton).disabled, "canonical Grade remains locked")
+	var grade_display: LineEdit = wizard.get_node("NameGradeSelect/GradeValue")
+	_assert(name_input.text == "Ava Santos", "canonical Student name fills the read-only display")
+	_assert(not name_input.editable and name_input.focus_mode == Control.FOCUS_NONE, "canonical Student name remains read-only")
+	_assert(grade_display.text == "Grade 3" and not grade_display.editable, "canonical Grade fills its read-only display")
+	_assert(wizard.get_node("NameGradeSelect/NameLabel").text == "STUDENT NAME", "student information label uses approved wording")
+	_assert(wizard.get_node("NameGradeSelect/GradeLabel").text == "GRADE LEVEL", "grade information label uses approved wording")
+	_assert(wizard.get_node("NameGradeSelect/Start/Label").text == "NEXT", "verified student information advances using NEXT")
+	_assert((wizard.get_node("NameGradeSelect/Grade3") as BaseButton).disabled and not (wizard.get_node("NameGradeSelect/Grade3") as BaseButton).visible, "manual grade selection is hidden and disabled")
 	var http_api := get_root().get_node_or_null("HttpApi")
 	_assert(int(http_api.get("profile_request_count")) == 1, "Eight-digit Student ID passes local validation and performs one profile lookup")
 	_assert(String(http_api.get("last_profile_request_path")).ends_with("00123456"), "Eight-digit Student ID is preserved in the profile lookup path")
@@ -96,6 +101,8 @@ func _run() -> void:
 	print("CANONICAL_PROFILE_LOCK: PASS")
 
 	await _press(wizard.get_node("NameGradeSelect/Start") as BaseButton)
+	_assert(int(http_api.get("start_request_count")) == 0, "NEXT opens world selection without starting playtime or gameplay")
+	await _choose_new_game_start(wizard)
 	if not await wait_for_scene(LOADING, 180):
 		failures.append("New Game did not reach loading scene")
 		_report_failure_and_quit("START_GAME")
@@ -131,6 +138,7 @@ func _run() -> void:
 	_assert(int(http_api.get("profile_request_count")) == 2, "Existing six-digit Student ID still performs a compatible profile lookup")
 	_assert(String(http_api.get("last_profile_request_path")).ends_with("001234"), "Existing six-digit Student ID is preserved in the profile lookup path")
 	await _press(wizard.get_node("NameGradeSelect/Start") as BaseButton)
+	await _choose_new_game_start(wizard)
 	if not await wait_for_scene(LOADING, 180):
 		failures.append("Female route did not reach loading scene")
 		_report_failure_and_quit("FEMALE_ROUTE")
@@ -178,6 +186,26 @@ func _run() -> void:
 		quit(0)
 		return
 	_report_failure_and_quit("NEW_GAME_ROUTE_TEST")
+
+func _choose_new_game_start(wizard: Node) -> void:
+	var carousel := current_scene.get_node_or_null("NewGameWorldMapCarousel")
+	_assert(carousel != null, "NEXT opens the approved world map carousel")
+	if carousel == null:
+		return
+	var overlay := carousel.get_node_or_null("OverlayLayer") as CanvasLayer
+	var start_button := carousel.get_node_or_null("OverlayLayer/OverlayRoot/SelectWorldButton") as Button
+	_assert(overlay != null and start_button != null, "world selection exposes a START action")
+	if overlay == null or start_button == null:
+		return
+	_assert(start_button.text == "START" and start_button.visible, "new game map action is START")
+	carousel.call("_show_world", 1)
+	_assert(start_button.disabled, "City of Knowledge remains locked for a fresh New Game")
+	carousel.call("_select_current_world")
+	_assert(overlay.visible, "attempting the locked world cannot close the map or start gameplay")
+	carousel.call("_show_world", 0)
+	_assert(not start_button.disabled, "eligible starting world enables START")
+	await _press(start_button)
+
 
 func _report_failure_and_quit(label: String) -> void:
 	for failure in failures:

@@ -18,21 +18,42 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("2")
 
-[node name="TextureRect2" type="TextureRect" parent="." unique_id=1873132632]
+[node name="Backdrop" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_eq4f2")
+expand_mode = 1
+
+[node name="LayoutCanvas" type="Control" parent="."]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1216.0
+offset_bottom = 544.0
+mouse_filter = 1
+
+[node name="TextureRect2" type="TextureRect" parent="LayoutCanvas" unique_id=1873132632]
 layout_mode = 0
 offset_right = 1216.0
 offset_bottom = 544.0
 
-[node name="BackgroundMenu" type="Sprite2D" parent="TextureRect2" unique_id=305690498]
+[node name="BackgroundMenu" type="Sprite2D" parent="LayoutCanvas/TextureRect2" unique_id=305690498]
 position = Vector2(608, 271)
 scale = Vector2(0.7916665, 0.53320307)
 texture = ExtResource("2_eq4f2")
+visible = false
 
-[node name="Back-Button" type="Button" parent="TextureRect2/BackgroundMenu" unique_id=2038079571]
-offset_left = -771.7897
-offset_top = -474.4909
-offset_right = -655.7897
-offset_bottom = -428.4909
+[node name="Back-Button" type="Button" parent="LayoutCanvas" unique_id=2038079571]
+layout_mode = 0
+offset_left = 18.0
+offset_top = 18.0
+offset_right = 90.0
+offset_bottom = 66.0
 theme_override_colors/font_color = Color(0, 0.039215688, 0.60784316, 1)
 theme_override_colors/font_pressed_color = Color(0.3078449, 0.14900312, 0.026899772, 1)
 theme_override_colors/font_hover_color = Color(0.24705882, 0.3019608, 0.5411765, 1)
@@ -44,17 +65,17 @@ text = "←
 flat = true
 script = ExtResource("4_eq4f2")
 
-[node name="Newgame" type="Sprite2D" parent="TextureRect2" unique_id=130721666]
+[node name="Newgame" type="Sprite2D" parent="LayoutCanvas/TextureRect2" unique_id=130721666]
 position = Vector2(617.99994, 295)
 scale = Vector2(1.0297337, 0.8674699)
 texture = ExtResource("3_1equp")
 
-[node name="Label" type="Label" parent="." unique_id=420074157]
+[node name="Label" type="Label" parent="LayoutCanvas" unique_id=420074157]
 layout_mode = 0
 offset_left = 360.0
-offset_top = 75.0
+offset_top = 68.0
 offset_right = 866.0
-offset_bottom = 121.0
+offset_bottom = 114.0
 theme_override_colors/font_color = Color(0.8980392, 0.7529412, 0.41568628, 1)
 theme_override_colors/font_shadow_color = Color(0.78039217, 0.627451, 0.30980393, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.99607843)
@@ -63,26 +84,26 @@ theme_override_fonts/font = ExtResource("4_tyo51")
 theme_override_font_sizes/font_size = 46
 text = "LEADERBOARD"
 
-[node name="Dahonleft" type="Sprite2D" parent="." unique_id=767652059]
-position = Vector2(327.00003, 100)
+[node name="Dahonleft" type="Sprite2D" parent="LayoutCanvas" unique_id=767652059]
+position = Vector2(327.00003, 94)
 scale = Vector2(0.19988066, 0.1268997)
 texture = ExtResource("5_nxn1u")
 
-[node name="Dahonright" type="Sprite2D" parent="." unique_id=1340915035]
-position = Vector2(887.00006, 97.99999)
+[node name="Dahonright" type="Sprite2D" parent="LayoutCanvas" unique_id=1340915035]
+position = Vector2(887.00006, 91.99999)
 scale = Vector2(0.18513119, 0.13294832)
 texture = ExtResource("6_6mmcl")
 
-[node name="LeaderboardBG" type="TextureRect" parent="." unique_id=391853091]
+[node name="LeaderboardBG" type="TextureRect" parent="LayoutCanvas" unique_id=391853091]
 layout_mode = 0
 offset_left = 107.0
-offset_top = 133.0
+offset_top = 143.0
 offset_right = 1133.0
-offset_bottom = 516.0
+offset_bottom = 483.0
 texture = ExtResource("7_a4r0e")
 expand_mode = 1
 
-[node name="GradeLbl" type="Label" parent="LeaderboardBG" unique_id=2033447415]
+[node name="GradeLbl" type="Label" parent="LayoutCanvas/LeaderboardBG" unique_id=2033447415]
 layout_mode = 0
 offset_left = 581.0
 offset_top = 35.0
@@ -96,7 +117,7 @@ theme_override_fonts/font = ExtResource("4_tyo51")
 theme_override_font_sizes/font_size = 23
 text = "GRADE"
 
-[node name="NumberLbl" type="Label" parent="LeaderboardBG" unique_id=1577134468]
+[node name="NumberLbl" type="Label" parent="LayoutCanvas/LeaderboardBG" unique_id=1577134468]
 layout_mode = 0
 offset_left = 77.0
 offset_top = 35.0
@@ -110,7 +131,7 @@ theme_override_fonts/font = ExtResource("4_tyo51")
 theme_override_font_sizes/font_size = 23
 text = "NO."
 
-[node name="PercentageLbl" type="Label" parent="LeaderboardBG" unique_id=1605876108]
+[node name="PercentageLbl" type="Label" parent="LayoutCanvas/LeaderboardBG" unique_id=1605876108]
 layout_mode = 0
 offset_left = 765.0
 offset_top = 37.0
@@ -124,7 +145,7 @@ theme_override_fonts/font = ExtResource("4_tyo51")
 theme_override_font_sizes/font_size = 23
 text = "GAME SCORE"
 
-[node name="NameLbl" type="Label" parent="LeaderboardBG" unique_id=238643091]
+[node name="NameLbl" type="Label" parent="LayoutCanvas/LeaderboardBG" unique_id=238643091]
 layout_mode = 0
 offset_left = 301.0
 offset_top = 35.0
@@ -138,25 +159,25 @@ theme_override_fonts/font = ExtResource("4_tyo51")
 theme_override_font_sizes/font_size = 23
 text = "NAME"
 
-[node name="LeaderboardRowsScroll" type="ScrollContainer" parent="LeaderboardBG" unique_id=801080371]
+[node name="LeaderboardRowsScroll" type="ScrollContainer" parent="LayoutCanvas/LeaderboardBG" unique_id=801080371]
 layout_mode = 0
 offset_left = 55.0
-offset_top = 82.0
+offset_top = 62.0
 offset_right = 972.0
-offset_bottom = 356.0
+offset_bottom = 322.0
 mouse_filter = 2
 
-[node name="LeaderboardRows" type="VBoxContainer" parent="LeaderboardBG/LeaderboardRowsScroll" unique_id=126418860]
+[node name="LeaderboardRows" type="VBoxContainer" parent="LayoutCanvas/LeaderboardBG/LeaderboardRowsScroll" unique_id=126418860]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 
-[node name="LeaderboardStatusLabel" type="Label" parent="LeaderboardBG" unique_id=1173843783]
+[node name="LeaderboardStatusLabel" type="Label" parent="LayoutCanvas/LeaderboardBG" unique_id=1173843783]
 layout_mode = 0
-offset_left = 107.0
-offset_top = 169.0
-offset_right = 893.0
-offset_bottom = 213.0
+offset_left = 24.0
+offset_top = 62.0
+offset_right = 1002.0
+offset_bottom = 322.0
 theme_override_colors/font_color = Color(0.8980392, 0.7529412, 0.41568628, 1)
 theme_override_colors/font_shadow_color = Color(0.78039217, 0.627451, 0.30980393, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.99607843)

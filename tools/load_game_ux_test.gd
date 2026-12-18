@@ -3,6 +3,7 @@ extends Node
 const QA_SAVE_ROOT := "user://qa_local_saves"
 const LOAD_SCENE_PATH := "res://load_game_scene.tscn"
 const SAVE_ENTRY_SCENE := preload("res://ui/save_entry.tscn")
+const LOAD_GAME_CONTROLLER := preload("res://scripts/load_game_scene.gd")
 
 var _failures: Array[String] = []
 var _save_directory := ""
@@ -12,11 +13,13 @@ var _newest_path := ""
 var _same_timestamp_newer_date_path := ""
 var _fixture_paths: Array[String] = []
 var _previous_save_directory := ""
+var _check_count := 0
 
 func _ready() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	_exercise_saved_world_classification()
 	var http_api := get_node_or_null("/root/HttpApi")
 	if http_api == null or not bool(http_api.call("enable_local_qa_mode", "http://127.0.0.1:5000")):
 		_fail("Load Game UX test requires explicit local-only API mode.")
@@ -46,8 +49,7 @@ func _run() -> void:
 	GameState.set_script(load("res://tools/load_game_ux_test_state.gd"))
 	_previous_save_directory = GameState.get_save_directory()
 	GameState.set("_save_directory", _save_directory)
-	GameState.student_id = "001234"
-	GameState.parent_id = "123456"
+	_assert(GameState.establish_verified_player_session("001234", "123456"), "Load Game UX fixtures establish the same verified session produced by New Game login")
 	GameState.device_installation_id = "qa-load-game-ux-device"
 	GameState.fixture_paths = _fixture_paths.duplicate()
 	_prepare_fixture_saves()
@@ -55,6 +57,25 @@ func _run() -> void:
 	_assert(String(loaded_middle.get("student_id", "")) == "001234" and int(loaded_middle.get("current_task_index", -1)) == 2, "Individual Load preserves the selected save identity and quest fields")
 
 	var initial_scene := await _mount_load_scene()
+	var initial_picker := initial_scene.get("_world_picker") as Node
+	var initial_picker_overlay := initial_picker.get_node_or_null("OverlayLayer") as CanvasLayer if initial_picker != null else null
+	_assert(initial_picker != null and initial_picker.is_inside_tree() and initial_picker_overlay != null and initial_picker_overlay.visible, "Load Game opens the existing World Map carousel before listing saves.")
+	if initial_picker != null:
+		var select_world_button := initial_picker.get_node("OverlayLayer/OverlayRoot/SelectWorldButton") as Button
+		_assert(select_world_button.visible and not select_world_button.disabled, "Unlocked Oakleaf can be selected from the Load Game carousel.")
+		initial_picker.call("_navigate", 1)
+		var page_transition := initial_picker.get("_page_transition") as Tween
+		_assert(page_transition != null and page_transition.is_running(), "World map carousel animates page changes with a short fade.")
+		await get_tree().process_frame
+		_assert(select_world_button.disabled and String(initial_picker.get_node("OverlayLayer/OverlayRoot/WorldStatus").text) == "LOCKED", "Unavailable City world remains visibly locked and cannot be selected.")
+		select_world_button.pressed.emit()
+		await get_tree().process_frame
+		_assert(String(initial_scene.get("_selected_world_key")).is_empty(), "Attempting a locked world selection leaves the save filter unchanged.")
+		initial_picker.call("_navigate", -1)
+		await get_tree().create_timer(0.16).timeout
+		select_world_button.pressed.emit()
+		await get_tree().process_frame
+	_assert(String(initial_scene.get("_selected_world_key")) == "oakleaf", "Selecting Oakleaf filters the Load Game list by the chosen world.")
 	var expected_order: Array[String] = [_same_timestamp_newer_date_path, _newest_path, _middle_path, _oldest_path]
 	_assert(_save_paths(initial_scene) == expected_order, "Load Game orders entries by saved timestamp, then saved date/time, descending")
 	_assert((initial_scene.get_node("TextureRect/SavePanel/MarginContainer/Content/Footer/DeleteAllButton") as Button).visible, "Delete All is placed in the separated Save Panel footer")
@@ -62,6 +83,11 @@ func _run() -> void:
 	await get_tree().process_frame
 
 	var restarted_scene := await _mount_load_scene()
+	var restarted_picker := restarted_scene.get("_world_picker") as Node
+	_assert(restarted_picker != null, "Reopening Load Game presents world selection again without changing save data.")
+	if restarted_picker != null:
+		(restarted_picker.get_node("OverlayLayer/OverlayRoot/SelectWorldButton") as Button).pressed.emit()
+		await get_tree().process_frame
 	_assert(_save_paths(restarted_scene) == expected_order, "Restarting Load Game preserves timestamp/date ordering")
 
 	var middle_entry := _find_entry(restarted_scene, _middle_path)
@@ -114,6 +140,16 @@ func _run() -> void:
 	_cleanup_fixture_saves()
 
 	_finish()
+
+
+func _exercise_saved_world_classification() -> void:
+	_assert(LOAD_GAME_CONTROLLER.classify_saved_world({"scene_path":"res://scenes/oak_leaf_village.tscn"}) == "oakleaf", "Oakleaf outdoor saves classify by exact scene path.")
+	_assert(LOAD_GAME_CONTROLLER.classify_saved_world({"scene_path":"res://interiors/player_house.tscn"}) == "oakleaf", "Oakleaf interiors remain associated with their outdoor world.")
+	_assert(LOAD_GAME_CONTROLLER.classify_saved_world({"scene_path":"res://scenes/city_of_knowledge.tscn"}) == "city_of_knowledge", "City saves classify by exact scene path.")
+	_assert(LOAD_GAME_CONTROLLER.classify_saved_world({"scene_path":"res://interiors/school.tscn"}) == "city_of_knowledge", "City interiors remain associated with their outdoor world.")
+	_assert(LOAD_GAME_CONTROLLER.classify_saved_world({"scene_path":"res://scenes/2nd Village/Pinehill Village.tscn"}) == "pinehill", "Pinehill saves classify independent of path case.")
+	_assert(LOAD_GAME_CONTROLLER.classify_saved_world({"current_map":"Pinehill Village"}) == "pinehill", "Legacy saves classify through an exact recognized current_map value.")
+	_assert(LOAD_GAME_CONTROLLER.classify_saved_world({"scene_path":"res://custom/unknown_world.tscn", "current_map":"Unrecognized"}).is_empty(), "Unknown saves are not guessed into a world.")
 
 func _mount_load_scene() -> Control:
 	var scene := (load(LOAD_SCENE_PATH) as PackedScene).instantiate() as Control
@@ -195,11 +231,14 @@ func _cleanup_fixture_saves() -> void:
 		DirAccess.remove_absolute(_absolute_path(_save_directory))
 	if not _previous_save_directory.is_empty():
 		GameState.set("_save_directory", _previous_save_directory)
+	if GameState.has_method("clear_verified_player_session"):
+		GameState.clear_verified_player_session()
 
 func _absolute_path(path: String) -> String:
 	return ProjectSettings.globalize_path(path)
 
 func _assert(condition: bool, message: String) -> void:
+	_check_count += 1
 	if not condition:
 		_failures.append(message)
 
@@ -207,19 +246,17 @@ func _fail(message: String) -> void:
 	_failures.append(message)
 
 func _finish() -> void:
-	var report := {"passed": 0, "failed": _failures.size(), "failures": _failures}
+	var report := {"passed": _check_count - _failures.size(), "failed": _failures.size(), "failures": _failures}
 	var report_file := FileAccess.open("user://load_game_ux_test_result.json", FileAccess.WRITE)
 	if report_file != null:
-		report["passed"] = 14 - _failures.size()
 		report_file.store_string(JSON.stringify(report))
 		report_file.close()
 	if _failures.is_empty():
 		print("LOAD_GAME_UX_TEST: PASS")
-		await get_tree().create_timer(45.0).timeout
+		await get_tree().process_frame
 		get_tree().quit(0)
 		return
 	for failure in _failures:
 		push_error(failure)
 	print("LOAD_GAME_UX_TEST: FAIL")
-	await get_tree().create_timer(45.0).timeout
 	get_tree().quit(1)

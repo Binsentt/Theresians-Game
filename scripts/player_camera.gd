@@ -11,12 +11,30 @@ func _ready() -> void:
 	process_callback = Camera2D.CAMERA2D_PROCESS_PHYSICS
 	position_smoothing_enabled = camera_smoothing_enabled
 	position_smoothing_speed = camera_smoothing_speed
-	zoom = camera_zoom
+	var viewport := get_viewport()
+	if not viewport.size_changed.is_connected(_on_viewport_size_changed):
+		viewport.size_changed.connect(_on_viewport_size_changed)
+	_apply_responsive_zoom()
 	make_current()
 	# Gameplay cameras follow their Player all the way to map exits.  World
 	# bounds are useful for static overview cameras, but clamping this camera
 	# pushes the active Player toward the edge of the viewport near a doorway.
 	_disable_map_limits()
+
+func _on_viewport_size_changed() -> void:
+	_apply_responsive_zoom()
+
+func _apply_responsive_zoom() -> void:
+	var viewport_height := get_viewport_rect().size.y
+	var base_viewport_height := maxf(1.0, float(ProjectSettings.get_setting("display/window/size/viewport_height", 545)))
+	if viewport_height <= 0.0:
+		zoom = camera_zoom
+		return
+	# Expanding the logical viewport on tablets would otherwise reveal empty
+	# space above and below the playable world. Keep the baseline vertical world
+	# coverage and crop horizontally, preserving pixel proportions.
+	var height_scale := maxf(1.0, viewport_height / base_viewport_height)
+	zoom = camera_zoom * height_scale
 
 func _neutralize_parent_scale() -> void:
 	var parent_node := get_parent() as Node2D

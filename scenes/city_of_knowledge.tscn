@@ -886,7 +886,7 @@ tile_map_data = PackedByteArray("AABFAAgAAAANABAAAABFAAkAAAANABAAAABKAAgAAAAHABA
 tile_set = SubResource("TileSet_ibxro")
 
 [node name="BlueHotelExitMarker" type="Marker2D" parent="." unique_id=390831758]
-position = Vector2(852, 179)
+position = Vector2(852, 190)
 
 [node name="BlueHotelDoor" type="Area2D" parent="." unique_id=1589174022]
 position = Vector2(843, 178)
@@ -899,7 +899,7 @@ play_fade_transition = true
 trigger_mode = "touch_or_interact"
 set_return_context_on_enter = true
 return_scene_path = "res://scenes/city_of_knowledge.tscn"
-return_spawn_position = Vector2(844, 178)
+return_spawn_position = Vector2(852, 190)
 return_facing_direction = "down"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="BlueHotelDoor" unique_id=737175817]
@@ -912,7 +912,7 @@ position = Vector2(805, 346)
 scale = Vector2(0.42, 0.418)
 
 [node name="RedHotelExitMarker" type="Marker2D" parent="." unique_id=1701491658]
-position = Vector2(809, 388)
+position = Vector2(805, 395)
 
 [node name="RedHotelDoor" type="Area2D" parent="." unique_id=1041028053]
 position = Vector2(816, 404)
@@ -925,7 +925,7 @@ play_fade_transition = true
 trigger_mode = "touch_or_interact"
 set_return_context_on_enter = true
 return_scene_path = "res://scenes/city_of_knowledge.tscn"
-return_spawn_position = Vector2(805, 384)
+return_spawn_position = Vector2(805, 395)
 return_facing_direction = "down"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="RedHotelDoor" unique_id=562030996]
@@ -1169,19 +1169,23 @@ position = Vector2(128, 508)
 position = Vector2(1176, 86)
 
 [node name="Bandits" parent="." unique_id=8116170 instance=ExtResource("26_gdmg8")]
-position = Vector2(114, 487)
+position = Vector2(273, 267)
+initial_facing_animation = "right"
 
 [node name="Bandits2" parent="." unique_id=1760417206 instance=ExtResource("26_gdmg8")]
-position = Vector2(171, 463)
+position = Vector2(179, 382)
+initial_facing_animation = "left"
 
 [node name="Bandits3" parent="." unique_id=1038880827 instance=ExtResource("26_gdmg8")]
-position = Vector2(84, 425)
+position = Vector2(131, 319)
+initial_facing_animation = "right"
 
 [node name="Bandits4" parent="." unique_id=334121162 instance=ExtResource("26_gdmg8")]
-position = Vector2(265, 325)
+position = Vector2(136, 84)
+initial_facing_animation = "up"
 
 [node name="Bandits5" parent="." unique_id=1613646875 instance=ExtResource("26_gdmg8")]
-position = Vector2(327, 237)
+position = Vector2(243, 43)
 
 [node name="City-of-knowlwedge-to-PineHill" parent="." unique_id=1162980262 instance=ExtResource("27_053uc")]
 position = Vector2(128, 534)

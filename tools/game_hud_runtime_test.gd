@@ -4,11 +4,13 @@ const HUD_SCENE := preload("res://ui/game_hud.tscn")
 const HUD_HOST_SCRIPT := preload("res://scripts/scene_hud_host.gd")
 const MOBILE_CONTROLS_SCENE := preload("res://ui/mobile_controls.tscn")
 const DIALOGUE_OVERLAY_SCENE := preload("res://ui/progression_dialogue_overlay.tscn")
+const RUNTIME_MAP_CANVAS := preload("res://scripts/runtime_map_canvas.gd")
 const TIME_HEADER_PATH := "TimeMargin/TimePanel/TimeContent/TimeHeader"
 const TIME_LABEL_PATH := "TimeMargin/TimePanel/TimeContent/TimeLabel"
 const QUEST_GUIDE_PATH := "QuestGuide"
 const QUEST_HEADING_PATH := QUEST_GUIDE_PATH + "/QuestContent/HeadingRow/Heading"
 const QUEST_LABEL_PATH := QUEST_GUIDE_PATH + "/QuestContent/QuestLabel"
+const TIME_PANEL_RECT := Rect2(Vector2(14.0, 12.0), Vector2(164.0, 54.0))
 
 var _failures: Array[String] = []
 var _passes := 0
@@ -67,6 +69,8 @@ func _run() -> void:
 	_expect(initial_guide != null and initial_guide.size.y <= 100.0, "Initial quest layout stays compact without a manual relayout.")
 
 	_exercise_hud_structure(hud)
+	await _exercise_enemy_marker_gating(hud)
+	_exercise_experience_hud(hud)
 	_exercise_time_display(hud)
 	var default_snapshot_error := await _save_runtime_snapshot("user://qa_test_artifacts/game_hud_%s_default.png" % _qa_run_id)
 	_expect(default_snapshot_error == OK, "Default viewport HUD visual snapshot is saved to a new disposable user:// QA path.")
@@ -120,6 +124,154 @@ func _exercise_hud_structure(hud: CanvasLayer) -> void:
 		_expect(_rect_inside_viewport(quest_guide.get_global_rect()), "Quest guide remains inside the actual viewport.")
 		_expect(quest_guide.size.y <= 100.0, "A short quest uses a compact content-fit panel height (got %.1f)." % quest_guide.size.y)
 		_layout_observations["default"] = _describe_quest_layout(hud, quest_guide)
+
+
+func _exercise_enemy_marker_gating(hud: CanvasLayer) -> void:
+	var old_task_index: int = GameState.current_task_index
+	var old_mode: Variant = GameState.get_mode()
+	var old_battle_active: bool = GameState.battle_active
+	var old_journey_complete: bool = GameState.journey_complete
+	var old_oakleaf_defeats: Dictionary = GameState.oakleaf_defeated_bandits.duplicate(true)
+	var old_deep_forest_defeats: Dictionary = GameState.deep_forest_defeated_bandits.duplicate(true)
+	var old_pinehill_defeats: Dictionary = GameState.pinehill_defeated_bandits.duplicate(true)
+	var old_pinehill_old_man: bool = GameState.pinehill_old_man_completed
+	var old_wizard_defeated: bool = GameState.wizard_defeated
+	var old_final_teacher_defeated: bool = GameState.final_teacher_defeated
+	var old_return_stage: int = GameState.return_to_city_stage
+	GameState.set_mode(GameState.GameMode.EXPLORATION)
+	GameState.battle_active = false
+	GameState.journey_complete = false
+	GameState.oakleaf_defeated_bandits = {}
+	GameState.deep_forest_defeated_bandits = {}
+	GameState.pinehill_defeated_bandits = {}
+	GameState.pinehill_old_man_completed = true
+	GameState.wizard_defeated = false
+	GameState.final_teacher_defeated = false
+	GameState.return_to_city_stage = 2
+	var names: Array[String] = ["Bandits", "Bandits2", "Bandits3", "Bandits4", "Bandits5", "Boss-Bandit", "Boss-Wizard", "Teacher", "FriendlyVillager"]
+	var fixture := _make_map_actor_fixture(names)
+
+	GameState.current_task_index = 2
+	_expect(String(hud.call("_map_bandit_encounter_id", "pinehill", "Boss-Wizard")) == "pinehill_wizard", "Pinehill Wizard maps to its existing gated encounter ID.")
+	_expect(String(hud.call("_map_bandit_encounter_id", "city_of_knowledge", "Teacher")) == "final_teacher", "The final Teacher maps to the existing gated challenge ID.")
+	_expect(String(hud.call("_map_bandit_encounter_id", "oakleaf", "FriendlyVillager")) == "", "Friendly NPCs never receive combat encounter IDs.")
+	_expect(_map_fixture_enemy_count(hud, fixture, "oakleaf") == 1, "Oakleaf HUD count and markers include only the currently quest-enabled bandit.")
+	GameState.battle_active = true
+	_expect(_map_fixture_enemy_count(hud, fixture, "oakleaf") == 0, "Combatants are not reported as available exploration encounters during battle.")
+	GameState.battle_active = false
+
+	GameState.current_task_index = GameState.DEEP_FOREST_BANDIT_TASK_INDEX
+	_expect(_map_fixture_enemy_count(hud, fixture, "city_of_knowledge") == 5, "City bandit markers use the same task activation gate as gameplay.")
+	_expect((hud.get("_map_npc_nodes") as Array).any(func(node: Node2D) -> bool: return String(node.name) == "Teacher"), "The Teacher remains an NPC marker before the final challenge activates.")
+	_expect(not bool(hud.call("_is_map_encounter_active", "city_of_knowledge", "Teacher")), "The friendly City Teacher is excluded before the final challenge activates.")
+
+	GameState.pinehill_defeated_bandits = {}
+	GameState.current_task_index = GameState.PINEHILL_BANDIT_TASK_INDEX
+	_expect(_map_fixture_enemy_count(hud, fixture, "pinehill") == 4, "Pinehill guard markers use the same activation gate as gameplay.")
+	for encounter_id in GameState.PINEHILL_BANDIT_IDS:
+		GameState.pinehill_defeated_bandits[encounter_id] = true
+	GameState.current_task_index = GameState.WIZARD_TASK_INDEX
+	_expect(_map_fixture_enemy_count(hud, fixture, "pinehill") == 1, "Only the activated Wizard is counted after Pinehill guards are defeated.")
+
+	GameState.current_task_index = GameState.FINAL_TEACHER_TASK_INDEX
+	var school_pack := load("res://interiors/school.tscn") as PackedScene
+	var school_fixture := school_pack.instantiate() as Node2D if school_pack != null else null
+	_expect(school_fixture != null and school_fixture.get_node_or_null("Teacher") is Node2D, "The actual School scene exposes its final Teacher encounter.")
+	if school_fixture != null:
+		school_fixture.free()
+	var teacher_fixture := _make_map_actor_fixture(["Teacher"])
+	_expect(_map_fixture_enemy_count(hud, teacher_fixture, "city_of_knowledge") == 1, "The final Teacher encounter is counted only while its challenge gate is active.")
+	_expect((hud.call("_active_map_npc_positions", "city_of_knowledge") as Array).is_empty(), "The active final Teacher uses the encounter marker without a duplicate NPC marker.")
+	_expect(int(hud.call("_interior_world_encounter_count", {"key": "city_of_knowledge", "scene": "res://scenes/city_of_knowledge.tscn"}, "city_of_knowledge")) == 1, "Interior enemy summary includes the active local Teacher encounter exactly once.")
+	teacher_fixture.queue_free()
+
+	GameState.current_task_index = old_task_index
+	GameState.set_mode(old_mode)
+	GameState.battle_active = old_battle_active
+	GameState.journey_complete = old_journey_complete
+	GameState.oakleaf_defeated_bandits = old_oakleaf_defeats
+	GameState.deep_forest_defeated_bandits = old_deep_forest_defeats
+	GameState.pinehill_defeated_bandits = old_pinehill_defeats
+	GameState.pinehill_old_man_completed = old_pinehill_old_man
+	GameState.wizard_defeated = old_wizard_defeated
+	GameState.final_teacher_defeated = old_final_teacher_defeated
+	GameState.return_to_city_stage = old_return_stage
+	fixture.queue_free()
+	hud.call("_collect_live_map_nodes", null)
+	await get_tree().process_frame
+
+
+func _make_map_actor_fixture(actor_names: Array[String]) -> Node2D:
+	var fixture := Node2D.new()
+	fixture.name = "MapEnemyGateFixture"
+	get_tree().current_scene.add_child(fixture)
+	for actor_name in actor_names:
+		var actor := Node2D.new()
+		actor.name = actor_name
+		fixture.add_child(actor)
+	return fixture
+
+
+func _map_fixture_enemy_count(hud: CanvasLayer, fixture: Node2D, world_key: String) -> int:
+	hud.call("_collect_live_map_nodes", fixture)
+	var positions: Array = hud.call("_active_map_bandit_positions", world_key)
+	return positions.size()
+
+
+func _exercise_experience_hud(hud: CanvasLayer) -> void:
+	var panel := hud.get_node_or_null("ExperienceStatusPanel") as PanelContainer
+	var labels := hud.get_node_or_null("ExperienceStatusPanel/ExperienceStatusContent/ExperienceStatusLabels") as HBoxContainer
+	var level_label := hud.get_node_or_null("ExperienceStatusPanel/ExperienceStatusContent/ExperienceStatusLabels/LevelLabel") as Label
+	var value_label := hud.get_node_or_null("ExperienceStatusPanel/ExperienceStatusContent/ExperienceStatusLabels/ExperienceValueLabel") as Label
+	var progress_bar := hud.get_node_or_null("ExperienceStatusPanel/ExperienceStatusContent/ExperienceProgressBar") as ProgressBar
+	var gain_label := hud.get_node_or_null("ExperienceGainLabel") as Label
+	_expect(panel != null and level_label != null and value_label != null and progress_bar != null, "HUD exposes a persistent Level/EXP progress card.")
+	_expect(level_label != null and level_label.text.begins_with("LEVEL "), "XP card reports the current player level.")
+	_expect(value_label != null and value_label.text.ends_with(" EXP"), "XP card reports current EXP and next-level requirement.")
+	_expect(level_label != null and level_label.get_theme_font_size("font_size") == 8, "Player level uses readable 8 px pixel-font text.")
+	_expect(value_label != null and value_label.get_theme_font_size("font_size") == 8, "EXP totals use readable 8 px pixel-font text.")
+	_expect(panel != null and panel.size.x < 176.0, "Default Level/EXP card no longer reserves the former oversized width.")
+	_expect(level_label != null and level_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and level_label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER, "Level text is centered in both axes.")
+	_expect(value_label != null and value_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and value_label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER, "EXP text is centered in both axes.")
+	var level_rect := level_label.get_global_rect() if level_label != null else Rect2()
+	var value_rect := value_label.get_global_rect() if value_label != null else Rect2()
+	var labels_rect := labels.get_global_rect() if labels != null else Rect2()
+	_expect(labels != null and labels is HBoxContainer, "Level and EXP labels use one horizontal row.")
+	_expect(level_label != null and value_label != null and absf(level_rect.get_center().y - value_rect.get_center().y) < 1.0 and level_rect.end.x + 1.0 <= value_rect.position.x, "LEVEL and EXP render side by side with a clear gap.")
+	_expect(labels != null and absf(labels_rect.get_center().x - panel.get_global_rect().get_center().x) < 1.0, "The complete label row is centered inside the card.")
+	_expect(value_label != null and value_label.autowrap_mode == TextServer.AUTOWRAP_OFF, "Long EXP values stay on a single line.")
+	_expect(progress_bar != null and progress_bar.show_percentage == false, "EXP progress uses a bar without a distracting percentage label.")
+	if panel == null:
+		return
+	var progress_rect := progress_bar.get_global_rect() if progress_bar != null else Rect2()
+	_expect(progress_bar != null and is_equal_approx(progress_rect.get_center().x, panel.get_global_rect().get_center().x), "EXP bar is centered under both labels.")
+	_expect(progress_bar != null and labels != null and progress_rect.position.y >= labels_rect.end.y and progress_rect.end.y <= panel.get_global_rect().end.y - 3.0, "EXP bar sits below the one-line labels with bottom padding.")
+	var actual_viewport := get_viewport().get_visible_rect().size
+	_expect(_rect_inside_viewport(panel.get_global_rect()), "EXP panel remains inside the live viewport.")
+	var time_panel := hud.get_node_or_null("TimeMargin/TimePanel") as PanelContainer
+	_expect(time_panel != null and not panel.get_global_rect().intersects(time_panel.get_global_rect()), "EXP panel does not overlap the time card.")
+	_expect(gain_label != null and _rect_inside_viewport(gain_label.get_global_rect()), "EXP gain animation stays inside the live viewport.")
+
+	var representative_sizes := [Vector2(1215.0, 844.0), Vector2(1215.0, 683.0), Vector2(1215.0, 607.0), Vector2(1215.0, 560.0), Vector2(1215.0, 546.0)]
+	var objective := "Find the teacher, review the lesson, and defeat every remaining bandit before returning to the City of Knowledge."
+	for viewport_size in representative_sizes:
+		var safe := Rect2(Vector2.ZERO, viewport_size)
+		var movement_rect := Rect2(Vector2(56.0, safe.end.y - 330.0), Vector2(230.0, 256.0))
+		var xp_layout: Dictionary = hud.call("_experience_hud_layout_for_viewport", safe, movement_rect)
+		var xp_rect: Rect2 = xp_layout["panel_rect"]
+		var gain_rect: Rect2 = xp_layout["gain_rect"]
+		var long_xp_layout: Dictionary = hud.call("_experience_hud_layout_for_viewport", safe, movement_rect, "LEVEL 123456", "999999999/500000000 EXP")
+		var long_xp_rect: Rect2 = long_xp_layout["panel_rect"]
+		var quest_layout: Dictionary = hud.call("_quest_layout_for_viewport", viewport_size, objective)
+		var quest_rect := Rect2(quest_layout["position"], quest_layout["size"])
+		_expect(safe.encloses(xp_rect) and safe.encloses(gain_rect), "Level/EXP bounds remain inside %s landscape viewport." % str(viewport_size))
+		_expect(xp_rect.position.y >= movement_rect.end.y + 8.0 and not xp_rect.intersects(movement_rect), "Level/EXP panel sits below the movement pad without covering touch controls at %s." % str(viewport_size))
+		_expect(not gain_rect.intersects(movement_rect), "EXP gain animation does not cover the movement pad at %s." % str(viewport_size))
+		_expect(not xp_rect.intersects(quest_rect), "Level/EXP card does not overlap the quest panel at %s." % str(viewport_size))
+		_expect(not gain_rect.intersects(quest_rect), "EXP gain animation does not overlap the quest panel at %s." % str(viewport_size))
+		_expect(not xp_rect.intersects(Rect2(TIME_PANEL_RECT.position, TIME_PANEL_RECT.size)), "Level/EXP card remains below the timer at %s." % str(viewport_size))
+		_expect(safe.encloses(long_xp_rect) and long_xp_rect.position.y >= movement_rect.end.y + 8.0, "Long level and EXP values expand within the safe viewport and remain below the D-pad at %s." % str(viewport_size))
+		_expect(long_xp_rect.size.x >= float(long_xp_layout.get("labels_width", 0.0)) + 18.0 and float(long_xp_layout.get("font_size", 0)) >= 6.0, "Long LEVEL and EXP labels fit on one line with preserved readable minimum font at %s." % str(viewport_size))
 
 
 func _exercise_time_display(hud: CanvasLayer) -> void:
@@ -228,10 +380,11 @@ func _exercise_quest_display(hud: CanvasLayer) -> void:
 	var actual_quest_minimum := quest_guide.get_combined_minimum_size()
 	var actual_viewport := get_viewport().get_visible_rect().size
 	_expect(
-		actual_viewport.is_equal_approx(Vector2(1215.0, 545.0))
+		actual_viewport.x >= 640.0 and actual_viewport.y >= 360.0
 			and actual_quest_size.y <= 80.0
-			and actual_quest_minimum.y <= 80.0,
-		"The live City Bandit objective keeps QuestGuide compact at 1215x545 (size=%s minimum=%s viewport=%s)." % [str(actual_quest_size), str(actual_quest_minimum), str(actual_viewport)]
+			and actual_quest_minimum.y <= 80.0
+			and Rect2(Vector2.ZERO, actual_viewport).encloses(quest_guide.get_global_rect()),
+		"The live City Bandit objective keeps QuestGuide compact and inside the actual rendered viewport (size=%s minimum=%s viewport=%s)." % [str(actual_quest_size), str(actual_quest_minimum), str(actual_viewport)]
 	)
 	_expect(
 		absf(quest_guide.position.x - (actual_viewport.x - actual_quest_size.x) * 0.5) <= 1.0
@@ -276,8 +429,17 @@ func _exercise_responsive_layout(hud: CanvasLayer) -> void:
 	_expect(exploration_controls_snapshot == OK, "Exploration controls screenshot is saved under a new user-only QA path.")
 	var sizes: Array[Vector2] = [
 		Vector2(844.0, 509.0),
+		Vector2(900.0, 450.0),
+		Vector2(1080.0, 486.0),
+		Vector2(1170.0, 540.0),
+		Vector2(1200.0, 540.0),
 		Vector2(1215.0, 545.0),
 		Vector2(1280.0, 720.0),
+		Vector2(1024.0, 768.0),
+		Vector2(1180.0, 820.0),
+		Vector2(1200.0, 800.0),
+		Vector2(1280.0, 800.0),
+		Vector2(1440.0, 960.0),
 		Vector2(1920.0, 1080.0),
 	]
 	for viewport_size in sizes:
@@ -289,6 +451,14 @@ func _exercise_responsive_layout(hud: CanvasLayer) -> void:
 		# evaluated against each target viewport without changing the scene or controls.
 		var movement_rect := Rect2(Vector2(56.0, viewport_size.y - 330.0), Vector2(230.0, 256.0))
 		var action_rect := Rect2(Vector2(viewport_size.x - 262.0, viewport_size.y - 262.0), Vector2(200.0, 160.0))
+		var xp_layout: Dictionary = hud.call("_experience_hud_layout_for_viewport", screen_rect, movement_rect)
+		var xp_rect: Rect2 = xp_layout["panel_rect"]
+		var xp_gain_rect: Rect2 = xp_layout["gain_rect"]
+		var minimap_diameter: float = RUNTIME_MAP_CANVAS.minimap_diameter_for_viewport(viewport_size)
+		var minimap_rect := Rect2(Vector2(viewport_size.x - minimap_diameter - 88.0, 12.0), Vector2.ONE * minimap_diameter)
+		var enemy_summary_rect: Rect2 = hud.call("_enemy_summary_layout_for_viewport", screen_rect, minimap_rect, action_rect)
+		var long_enemy_summary_rect: Rect2 = hud.call("_enemy_summary_layout_for_viewport", screen_rect, minimap_rect, action_rect, "CITY OF KNOWLEDGE", "ENEMIES: 12345 LEFT")
+		var settings_rect := Rect2(Vector2(viewport_size.x - 77.0, 12.0), Vector2(61.0, 60.0))
 		_layout_observations["responsive_%dx%d" % [int(viewport_size.x), int(viewport_size.y)]] = {
 			"quest": quest_rect,
 			"time": time_rect,
@@ -298,14 +468,27 @@ func _exercise_responsive_layout(hud: CanvasLayer) -> void:
 		_expect(screen_rect.encloses(quest_rect), "Quest panel fits within %dx%d viewport." % [int(viewport_size.x), int(viewport_size.y)])
 		_expect(not quest_rect.intersects(time_rect), "Quest and time panels do not overlap at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
 		_expect(is_equal_approx(quest_rect.position.y, 12.0), "Quest panel remains at the top HUD row at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(absf(minimap_rect.position.y - quest_rect.position.y) <= 1.0 and not quest_rect.intersects(minimap_rect), "Raised minimap begins level with Current Quest and sits beside it at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
 		_expect(quest_rect.size.x >= 340.0 and quest_rect.size.x <= 450.0, "Quest panel remains within its compact 340–450 px desktop width at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
 		_expect(not time_rect.intersects(movement_rect) and not time_rect.intersects(action_rect), "Top-left timer avoids the movement/ACT control areas at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
 		_expect(not quest_rect.intersects(movement_rect) and not quest_rect.intersects(action_rect), "Top-center quest avoids the movement/ACT control areas at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(screen_rect.encloses(xp_rect) and screen_rect.encloses(xp_gain_rect), "XP panel and toast remain inside the %dx%d viewport." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(xp_rect.position.y >= movement_rect.end.y + 8.0 and not xp_rect.intersects(movement_rect) and not xp_rect.intersects(action_rect), "XP panel stays below the D-pad and clear of ACT at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(not xp_gain_rect.intersects(movement_rect) and not xp_gain_rect.intersects(action_rect), "EXP toast stays clear of touch controls at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(screen_rect.encloses(minimap_rect) and not minimap_rect.intersects(settings_rect), "Minimap remains in bounds and clear of Settings at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(absf(enemy_summary_rect.get_center().x - (minimap_rect.get_center().x + 6.0)) <= 1.0, "World/enemy summary is shifted 6 px right of the minimap center at %dx%d when unobstructed." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(absf(enemy_summary_rect.position.y - minimap_rect.end.y - 10.0) <= 1.0, "World/enemy summary keeps a 10 px visible gap below the minimap at %dx%d when unobstructed." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(screen_rect.encloses(enemy_summary_rect) and not enemy_summary_rect.intersects(action_rect) and not enemy_summary_rect.intersects(minimap_rect), "World/enemy summary remains clear of the minimap and ACT controls at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(screen_rect.encloses(long_enemy_summary_rect) and not long_enemy_summary_rect.intersects(action_rect) and not long_enemy_summary_rect.intersects(minimap_rect), "Long world name and nonzero enemy count remain clear of the minimap and ACT at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
+	# Mobile builds use stretch/aspect=expand: the logical width stays at the
+	# project viewport width and the logical height expands to the device aspect.
+	# Test those expanded logical canvases rather than raw physical resolutions.
 	var dialogue_viewports: Array[Vector2] = [
-		Vector2(640.0, 360.0),
-		Vector2(844.0, 390.0),
-		Vector2(915.0, 412.0),
-		Vector2(844.0, 509.0),
+		Vector2(1215.0, 683.0), # 16:9
+		Vector2(1215.0, 608.0), # 18:9
+		Vector2(1215.0, 561.0), # 19.5:9
+		Vector2(1215.0, 546.0), # 20:9
+		Vector2(1215.0, 844.0), # 1180x820 iPad landscape
 		Vector2(1215.0, 545.0),
 		Vector2(1280.0, 720.0),
 		Vector2(1920.0, 1080.0),
@@ -322,13 +505,18 @@ func _exercise_responsive_layout(hud: CanvasLayer) -> void:
 			)
 		)
 		var action_rect := Rect2(Vector2(viewport_size.x - 262.0, viewport_size.y - 262.0), Vector2(200.0, 160.0))
+		var dialogue_movement_rect := Rect2(Vector2(56.0, viewport_size.y - 330.0), Vector2(230.0, 256.0))
+		var dialogue_experience_layout: Dictionary = hud.call("_experience_hud_layout_for_viewport", Rect2(Vector2.ZERO, viewport_size), dialogue_movement_rect)
+		var dialogue_experience_rect: Rect2 = dialogue_experience_layout["panel_rect"]
 		_layout_observations["dialogue_controls_%dx%d" % [int(viewport_size.x), int(viewport_size.y)]] = {
 			"dialogue": dialogue_rect,
 			"action": action_rect,
+			"experience": dialogue_experience_rect,
 		}
 		_expect(Rect2(Vector2.ZERO, viewport_size).encloses(dialogue_rect), "Dialogue panel stays inside the %dx%d viewport." % [int(viewport_size.x), int(viewport_size.y)])
 		_expect(dialogue_rect.size.x >= 300.0, "Dialogue keeps at least 300 logical pixels of text width at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
 		_expect(not dialogue_rect.intersects(action_rect), "Dialogue and ACT control have separate visual/touch regions at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(not dialogue_rect.intersects(dialogue_experience_rect), "Dialogue stays clear of the Level/EXP HUD at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
 
 	var actual_viewport_size := get_viewport().get_visible_rect().size
 	var actual_time := (hud.get_node("TimeMargin/TimePanel") as Control).get_global_rect()
@@ -538,6 +726,8 @@ func _expect(condition: bool, message: String) -> void:
 
 func _finish() -> void:
 	var result := {"passed": _passes, "failed": _failures.size(), "failures": _failures, "layout": _layout_observations}
+	set_meta("game_hud_runtime_test_result", JSON.stringify(result))
+	set_meta("game_hud_runtime_test_finished", true)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://qa_test_artifacts"))
 	var result_file := FileAccess.open("user://qa_test_artifacts/game_hud_runtime_%s.json" % _qa_run_id, FileAccess.WRITE)
 	if result_file != null:
@@ -545,11 +735,10 @@ func _finish() -> void:
 		result_file.close()
 	if _failures.is_empty():
 		print("game_hud_runtime_test: PASS (%d/%d)" % [_passes, _passes])
-		await get_tree().create_timer(1.0).timeout
-		get_tree().quit(0)
-		return
-	for failure in _failures:
-		push_error(failure)
-	print("game_hud_runtime_test: FAIL (%d/%d passed)" % [_passes, _passes + _failures.size()])
-	await get_tree().create_timer(1.0).timeout
-	get_tree().quit(1)
+	else:
+		for failure in _failures:
+			push_error(failure)
+		print("game_hud_runtime_test: FAIL (%d/%d passed)" % [_passes, _passes + _failures.size()])
+	if OS.has_feature("headless"):
+		await get_tree().create_timer(0.2).timeout
+		get_tree().quit(0 if _failures.is_empty() else 1)
