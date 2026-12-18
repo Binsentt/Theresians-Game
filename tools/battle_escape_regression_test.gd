@@ -41,6 +41,10 @@ func _run() -> void:
 	var quest_ui_source := FileAccess.get_file_as_string("res://world/QuestUI.gd")
 	var oakleaf_source := FileAccess.get_file_as_string("res://scripts/oakleaf_battle_encounter.gd")
 	_check(quest_ui_source.contains("\"escape_allowed\": GameState.current_task_index == 2"), "regular QuestUI bandit entry initializes the escape eligibility flag")
+	var first_battle_result := quest_ui_source.find("var battle_won: bool = await battle_scene.battle_finished")
+	var escape_handler := quest_ui_source.find("GameState.record_encounter_escape()", first_battle_result)
+	var loss_handler := quest_ui_source.find("GameState.record_encounter_loss()", first_battle_result)
+	_check(first_battle_result >= 0 and escape_handler > first_battle_result and loss_handler > escape_handler, "first Oakleaf escape is handled before loss accounting")
 	_check(oakleaf_source.contains("\"escape_allowed\": not String(_route.get(\"encounter_id\", \"\")).ends_with(\"boss_bandit\")"), "Oakleaf battle entry keeps boss and mandatory encounters escape-restricted")
 	var existing_provider := get_tree().root.get_node_or_null(QUESTION_PROVIDER_NAME)
 	if existing_provider != null:

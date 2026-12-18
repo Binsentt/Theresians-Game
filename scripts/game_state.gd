@@ -3262,7 +3262,9 @@ func lose_life(amount: int = 1) -> void:
 	current_lives = max(0, current_lives - amount)
 	lives_changed.emit(current_lives, max_lives)
 
-	if current_lives <= 0:
+	# Battle owners finish their animation and restore the world before reporting
+	# the terminal loss. Emitting here would replace the world mid-battle.
+	if current_lives <= 0 and not battle_active:
 		game_over.emit()
 
 

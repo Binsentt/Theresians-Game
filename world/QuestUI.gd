@@ -126,9 +126,14 @@ func show_completed_with_dialogue() -> void:
 		visible = false
 
 		var battle_won: bool = await battle_scene.battle_finished
+		var escaped: bool = battle_scene.has_method("was_escaped_by_player") and bool(battle_scene.call("was_escaped_by_player"))
 		battle_layer.queue_free()
 		world_canvas.visible = world_was_visible
 		visible = true
+		if escaped:
+			GameState.record_encounter_escape()
+			update_task_ui()
+			return
 		if not battle_won:
 			var loss_result: Dictionary = GameState.record_encounter_loss()
 			if bool(loss_result.get("game_over", false)):

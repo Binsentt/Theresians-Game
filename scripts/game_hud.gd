@@ -1,7 +1,6 @@
 extends CanvasLayer
 
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
-const GAME_OVER_SCENE := "res://scenes/game_over_scene.tscn"
 const SETTINGS_INGAME_SCENE := preload("res://scenes/Settings-Ingame/settings_ingame.tscn")
 const RUNTIME_MAP_CANVAS := preload("res://scripts/runtime_map_canvas.gd")
 const MAP_ARTWORK_COMPOSER := preload("res://tools/map_artwork_composer.gd")
@@ -64,6 +63,7 @@ var _map_bounds := Rect2()
 var _map_exit_position := Vector2.INF
 var _map_exit_node: Node2D
 var _interior_world_bandit_count := 0
+var _lives_game_over := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -886,14 +886,22 @@ func _apply_time_visual_state(state: String) -> void:
 
 
 func _on_game_over() -> void:
-	if ResourceLoader.exists(GAME_OVER_SCENE):
-		get_tree().change_scene_to_file(GAME_OVER_SCENE)
+	if game_over_overlay == null or game_over_overlay.visible:
 		return
+	_lives_game_over = true
+	InputManager.lock_input("game_over")
+	var label := get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/Label") as Label
+	var description := get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/Description") as Label
+	if label != null:
+		label.text = "GAME OVER"
+	if description != null:
+		description.text = "You ran out of lives."
 	_layout_game_over_overlay()
 	game_over_overlay.visible = true
 
 
 func _on_time_limit_reached() -> void:
+	_lives_game_over = false
 	InputManager.lock_input("daily_time_limit")
 	var label := get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/Label") as Label
 	var description := get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/Description") as Label
@@ -916,7 +924,15 @@ func show_time_limit_reached() -> void:
 
 
 func _on_return_button_pressed() -> void:
+	return_button.disabled = true
+	if _lives_game_over:
+		if RemoteSync != null and RemoteSync.has_method("request_end_playtime_session"):
+			await RemoteSync.request_end_playtime_session()
+		var discard_result: Dictionary = GameState.discard_unsaved_run()
+		if not bool(discard_result.get("ok", false)):
+			GameState.reset_lives()
 	get_tree().paused = false
+	InputManager.unlock_input("game_over")
 	InputManager.unlock_input("daily_time_limit")
 	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 
