@@ -52,6 +52,7 @@ jobs:
           "$RUNNER_TEMP/actionlint" \
             .github/workflows/ios-adhoc-pr-validation.yml \
             .github/workflows/ios-adhoc-release.yml \
+            .github/workflows/ios-signing-asset-diagnostic.yml \
             .github/workflows/godot-runtime-regression.yml \
             .github/workflows/ios-unsigned-release.yml
 
