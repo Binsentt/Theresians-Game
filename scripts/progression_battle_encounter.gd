@@ -143,6 +143,7 @@ func interact() -> bool:
 		"source_scene_path": world.scene_file_path,
 		"source_position": source_position,
 		"quest_checkpoint": GameState.current_task_index,
+		"escape_allowed": String(_route.get("encounter_id", "")).contains("bandits"),
 		"question_scope": {"difficulty": String(_route.get("difficulty", ""))},
 	})
 	_present_original_battle.call_deferred(world, battle_scene_path)
@@ -185,11 +186,15 @@ func _present_original_battle(world: Node2D, battle_scene_path: String) -> void:
 	battle_layer.add_child(battle_scene)
 	GameState.begin_battle(battle_scene)
 	var battle_won: bool = await battle_scene.battle_finished
+	var escaped := battle_scene.has_method("was_escaped_by_player") and bool(battle_scene.call("was_escaped_by_player"))
 	if is_instance_valid(battle_layer):
 		battle_layer.queue_free()
 	if is_instance_valid(world):
 		world.visible = world_was_visible
 	_starting = false
+	if escaped:
+		GameState.record_encounter_escape()
+		return
 	if battle_won:
 		_defeated = true
 		var encounter_id := String(_route.get("encounter_id", ""))

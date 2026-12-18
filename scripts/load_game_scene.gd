@@ -7,6 +7,17 @@ const TERMS_GATE_SCRIPT := preload("res://scripts/terms_gate.gd")
 const CONFIRMATION_FONT: Font = preload("res://Font/PressStart2P.ttf")
 const SLOW_ONLINE_VERIFICATION_FEEDBACK_DELAY_SECONDS := 0.75
 const WORLD_MAP_CAROUSEL_SCENE := preload("res://tools/new_game_world_map_carousel.tscn")
+const LOAD_GAME_LAYOUT_SIZE := Vector2(1215.0, 545.0)
+const BACKGROUND_MENU_POSITION := Vector2(608.0, 271.0)
+const BACKGROUND_MENU_SCALE := Vector2(0.7916665, 0.53320307)
+const LOAD_GAME_ART_POSITION := Vector2(608.0, 304.0)
+const LOAD_GAME_ART_SCALE := Vector2(0.82747394, 0.6645508)
+const SAVE_PANEL_POSITION := Vector2(182.25, 114.45)
+const SAVE_PANEL_SIZE := Vector2(850.5, 392.4)
+const TITLE_POSITION := Vector2(400.0, 58.0)
+const TITLE_SIZE := Vector2(414.0, 46.0)
+const BACK_BUTTON_POSITION := Vector2(182.0, 438.0)
+const BACK_BUTTON_SIZE := Vector2(148.0, 43.0)
 
 @onready var saves_container: VBoxContainer = $TextureRect/SavePanel/MarginContainer/Content/ScrollContainer/SavesContainer
 @onready var empty_label: Label = $TextureRect/SavePanel/MarginContainer/Content/EmptyLabel
@@ -15,6 +26,11 @@ const WORLD_MAP_CAROUSEL_SCENE := preload("res://tools/new_game_world_map_carous
 @onready var delete_all_confirmation: ConfirmationDialog = get_node_or_null("DeleteAllSaveConfirmation") as ConfirmationDialog
 @onready var save_footer: HBoxContainer = get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/Footer") as HBoxContainer
 @onready var load_background: TextureRect = get_node_or_null("TextureRect") as TextureRect
+@onready var background_menu: Sprite2D = get_node_or_null("TextureRect/BackgroundMenu") as Sprite2D
+@onready var load_game_art: Sprite2D = get_node_or_null("TextureRect/Loadgame") as Sprite2D
+@onready var save_panel: PanelContainer = get_node_or_null("TextureRect/SavePanel") as PanelContainer
+@onready var title_label: Label = get_node_or_null("Label") as Label
+@onready var back_button: Button = get_node_or_null("Button") as Button
 
 var _save_transitioning: bool = false
 var _pending_delete_path: String = ""
@@ -43,8 +59,45 @@ func _ready() -> void:
 		delete_all_confirmation.confirmed.connect(_on_delete_all_confirmed)
 	if delete_all_confirmation != null and not delete_all_confirmation.canceled.is_connected(_on_delete_all_canceled):
 		delete_all_confirmation.canceled.connect(_on_delete_all_canceled)
+	if not get_viewport().size_changed.is_connected(_apply_fixed_canvas_layout):
+		get_viewport().size_changed.connect(_apply_fixed_canvas_layout)
 	_create_change_world_button()
 	_refresh_save_list()
+	_apply_fixed_canvas_layout()
+
+
+func _apply_fixed_canvas_layout() -> void:
+	if not is_inside_tree():
+		return
+	var viewport_size := get_viewport().get_visible_rect().size
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return
+	# Keep the phone-authored Load Game composition at its designed size on larger
+	# windows. Smaller viewports scale the complete composition uniformly and
+	# center it, leaving the surrounding viewport clear for intentional bars.
+	var uniform_scale := minf(1.0, minf(viewport_size.x / LOAD_GAME_LAYOUT_SIZE.x, viewport_size.y / LOAD_GAME_LAYOUT_SIZE.y))
+	var origin := (viewport_size - LOAD_GAME_LAYOUT_SIZE * uniform_scale) * 0.5
+	if background_menu != null:
+		background_menu.position = origin + BACKGROUND_MENU_POSITION * uniform_scale
+		background_menu.scale = BACKGROUND_MENU_SCALE * uniform_scale
+	if load_game_art != null:
+		load_game_art.position = origin + LOAD_GAME_ART_POSITION * uniform_scale
+		load_game_art.scale = LOAD_GAME_ART_SCALE * uniform_scale
+	if save_panel != null:
+		save_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		save_panel.position = origin + SAVE_PANEL_POSITION * uniform_scale
+		save_panel.size = SAVE_PANEL_SIZE
+		save_panel.scale = Vector2.ONE * uniform_scale
+	if title_label != null:
+		title_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		title_label.position = origin + TITLE_POSITION * uniform_scale
+		title_label.size = TITLE_SIZE
+		title_label.scale = Vector2.ONE * uniform_scale
+	if back_button != null:
+		back_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		back_button.position = origin + BACK_BUTTON_POSITION * uniform_scale
+		back_button.size = BACK_BUTTON_SIZE
+		back_button.scale = Vector2.ONE * uniform_scale
 
 
 func _configure_confirmation_dialog(dialog: ConfirmationDialog, destructive_action: bool) -> void:

@@ -52,9 +52,14 @@ var _question_timer_callback := Callable()
 var _question_epoch := 0
 var _question_active := false
 var _question_seconds_remaining := 0
+var _escape_requested := false
+var _escape_timer_was_running := false
+var _escape_button: Button
+var _escape_confirmation: ConfirmationDialog
 
 func _ready():
 	_create_question_timer_hud()
+	_create_escape_battle_ui()
 	_music_return_scene_path = _resolve_music_return_scene_path()
 	var music_manager := get_node_or_null("/root/MusicManager")
 	if music_manager != null and music_manager.has_method("play_for_scene"):
@@ -287,6 +292,134 @@ func _create_question_timer_hud() -> void:
 	timer_panel.add_child(timer_label)
 	canvas.add_child(timer_panel)
 	_question_timer_label = timer_label
+
+
+func _create_escape_battle_ui() -> void:
+	var game_state := get_node_or_null("/root/GameState")
+	var canvas := get_node_or_null("CanvasLayer") as CanvasLayer
+	if game_state == null or canvas == null or not game_state.has_method("can_escape_current_encounter"):
+		return
+	if not bool(game_state.call("can_escape_current_encounter")):
+		return
+
+	_escape_button = Button.new()
+	_escape_button.name = "EscapeBattleButton"
+	_escape_button.text = "RUN / EXIT BATTLE"
+	_escape_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_escape_button.offset_left = -194.0
+	_escape_button.offset_top = -66.0
+	_escape_button.offset_right = -14.0
+	_escape_button.offset_bottom = -14.0
+	_escape_button.custom_minimum_size = Vector2(180.0, 52.0)
+	_escape_button.focus_mode = Control.FOCUS_NONE
+	_escape_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_escape_button.add_theme_font_override("font", load(TIMER_FONT_PATH) as Font)
+	_escape_button.add_theme_font_size_override("font_size", 9)
+	_escape_button.add_theme_color_override("font_color", Color("#f2d273"))
+	_escape_button.add_theme_color_override("font_hover_color", Color("#fff0bd"))
+	_escape_button.add_theme_color_override("font_pressed_color", Color("#e1b74d"))
+	_escape_button.add_theme_color_override("font_outline_color", Color.BLACK)
+	_escape_button.add_theme_constant_override("outline_size", 3)
+	_escape_button.add_theme_stylebox_override("normal", _make_escape_button_style(Color("#102447")))
+	_escape_button.add_theme_stylebox_override("hover", _make_escape_button_style(Color("#1c3b68")))
+	_escape_button.add_theme_stylebox_override("pressed", _make_escape_button_style(Color("#0a1832")))
+	_escape_button.pressed.connect(_on_escape_battle_requested)
+	canvas.add_child(_escape_button)
+
+	_escape_confirmation = ConfirmationDialog.new()
+	_escape_confirmation.name = "EscapeConfirmation"
+	_escape_confirmation.title = "Leave Battle?"
+	_escape_confirmation.dialog_text = "Return to the same challenge? You will not receive victory credit or a reward."
+	_escape_confirmation.exclusive = true
+	_escape_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
+	_escape_confirmation.min_size = Vector2i(560, 190)
+	_escape_confirmation.add_theme_stylebox_override("panel", _make_escape_dialog_panel())
+	_escape_confirmation.add_theme_color_override("font_color", Color("#f4efdc"))
+	_escape_confirmation.add_theme_font_override("font", load(TIMER_FONT_PATH) as Font)
+	_escape_confirmation.add_theme_font_size_override("font_size", 10)
+	_escape_confirmation.confirmed.connect(_on_escape_battle_confirmed)
+	_escape_confirmation.canceled.connect(_on_escape_battle_cancelled)
+	for button in [_escape_confirmation.get_ok_button(), _escape_confirmation.get_cancel_button()]:
+		button.custom_minimum_size = Vector2(150.0, 46.0)
+		button.add_theme_font_override("font", load(TIMER_FONT_PATH) as Font)
+		button.add_theme_font_size_override("font_size", 9)
+		button.add_theme_color_override("font_color", Color("#f2d273"))
+	_escape_confirmation.hide()
+	canvas.add_child(_escape_confirmation)
+
+
+func _make_escape_button_style(background: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = background
+	style.border_color = Color("#f2d273")
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 8.0
+	style.content_margin_right = 8.0
+	style.content_margin_top = 6.0
+	style.content_margin_bottom = 6.0
+	return style
+
+
+func _make_escape_dialog_panel() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#101e3b")
+	style.border_color = Color("#f2d273")
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(12)
+	style.content_margin_left = 22.0
+	style.content_margin_right = 22.0
+	style.content_margin_top = 18.0
+	style.content_margin_bottom = 18.0
+	return style
+
+
+func _on_escape_battle_requested() -> void:
+	if _battle_finished_emitted or _escape_confirmation == null:
+		return
+	var game_state := get_node_or_null("/root/GameState")
+	if game_state == null or not bool(game_state.call("can_escape_current_encounter")):
+		return
+	_escape_timer_was_running = _question_timer != null and not _question_timer.is_stopped()
+	if _escape_timer_was_running:
+		_question_timer.paused = true
+	disable_buttons()
+	_escape_confirmation.popup_centered()
+
+
+func _on_escape_battle_cancelled() -> void:
+	if _battle_finished_emitted:
+		return
+	if _escape_confirmation != null:
+		_escape_confirmation.hide()
+	if _escape_timer_was_running and _question_timer != null and _question_active:
+		_question_timer.paused = false
+		for button in buttons:
+			button.disabled = false
+	_escape_timer_was_running = false
+
+
+func _on_escape_battle_confirmed() -> void:
+	if _battle_finished_emitted:
+		return
+	var game_state := get_node_or_null("/root/GameState")
+	if game_state == null or not bool(game_state.call("can_escape_current_encounter")):
+		_on_escape_battle_cancelled()
+		return
+	_escape_requested = true
+	_battle_finished_emitted = true
+	_question_active = false
+	_question_epoch += 1
+	if _question_timer != null:
+		_question_timer.paused = false
+		_question_timer.stop()
+	disable_buttons()
+	_escape_confirmation.hide()
+	battle_finished.emit(false)
+
+
+func was_escaped_by_player() -> bool:
+	return _escape_requested
 
 
 func _on_question_timer_tick(epoch: int) -> void:

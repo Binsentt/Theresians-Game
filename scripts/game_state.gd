@@ -1855,6 +1855,7 @@ func begin_encounter(options: Dictionary = {}) -> Dictionary:
 		"source_position": _vector2_to_dictionary(source_position),
 		"quest_checkpoint": clampi(int(options.get("quest_checkpoint", current_task_index)), 0, tasks.size()),
 		"retry_count": maxi(0, int(options.get("retry_count", preserved_retry_count))),
+		"escape_allowed": bool(options.get("escape_allowed", false)),
 		"question_scope": _normalize_question_scope(requested_question_scope, source_scene_path),
 	}
 	battle_active = true
@@ -1911,6 +1912,33 @@ func record_encounter_loss() -> Dictionary:
 		"game_over": true,
 		"action": "game_over",
 		"context": game_over_context,
+	}
+
+
+func can_escape_current_encounter() -> bool:
+	return battle_active \
+			and not encounter_context.is_empty() \
+			and bool(encounter_context.get("escape_allowed", false))
+
+
+func record_encounter_escape() -> Dictionary:
+	if not can_escape_current_encounter():
+		return {"success": false, "action": "blocked", "context": encounter_context.duplicate(true)}
+
+	var escaped_context := encounter_context.duplicate(true)
+	_clear_battle_state()
+	if get_mode() == GameMode.BATTLE:
+		pop_mode()
+	_restore_encounter_return_position()
+	# Preserve the encounter checkpoint and loss count for a later re-entry. Escaping
+	# never advances a quest, restores lives, grants a reward, or records a defeat.
+	encounter_lifecycle_changed.emit(encounter_context.duplicate(true))
+	battle_ended.emit()
+	return {
+		"success": true,
+		"action": "escaped",
+		"context": escaped_context,
+		"retry_count": int(escaped_context.get("retry_count", 0)),
 	}
 
 
@@ -3306,6 +3334,7 @@ func _normalize_encounter_context(value: Variant) -> Dictionary:
 		"source_position": _vector2_to_dictionary(_dictionary_to_vector2(value.get("source_position", {}))),
 		"quest_checkpoint": clampi(int(value.get("quest_checkpoint", current_task_index)), 0, tasks.size()),
 		"retry_count": maxi(0, int(value.get("retry_count", 0))),
+		"escape_allowed": bool(value.get("escape_allowed", false)),
 		"question_scope": _normalize_question_scope(value.get("question_scope", {}), source_scene_path),
 	}
 

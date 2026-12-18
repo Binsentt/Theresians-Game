@@ -16,6 +16,18 @@ corner_radius_top_right = 24
 corner_radius_bottom_right = 24
 corner_radius_bottom_left = 24
 
+[sub_resource type="StyleBoxFlat" id="6_movement_panel_transparent"]
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0, 0, 0, 0)
+corner_radius_top_left = 24
+corner_radius_top_right = 24
+corner_radius_bottom_right = 24
+corner_radius_bottom_left = 24
+
 [sub_resource type="StyleBoxFlat" id="2_button_style"]
 bg_color = Color(0.321569, 0.152941, 0.0705882, 0.96)
 border_width_left = 2
@@ -93,7 +105,8 @@ theme_override_constants/margin_bottom = 10
 
 [node name="MovementPanel" type="PanelContainer" parent="Root/MovementMargin" unique_id=210260676]
 layout_mode = 2
-theme_override_styles/panel = SubResource("1_panel_style")
+mouse_filter = 2
+theme_override_styles/panel = SubResource("6_movement_panel_transparent")
 
 [node name="MovementBox" type="VBoxContainer" parent="Root/MovementMargin/MovementPanel" unique_id=506590944]
 layout_mode = 2
