@@ -59,7 +59,6 @@ jobs:
 
           tmp="$(mktemp -d "$RUNNER_TEMP/ios-signing-diagnostic.XXXXXX")"
           keychain="$RUNNER_TEMP/ios-signing-diagnostic-$GITHUB_RUN_ID.keychain-db"
-          keychain_created=false
           cleanup() {
             local original_status=$?
             local cleanup_failed=false
@@ -232,7 +231,6 @@ jobs:
           echo "PRIVATE_KEY_CERTIFICATE_MATCH=TRUE"
 
           keychain="$RUNNER_TEMP/ios-signing-diagnostic-$GITHUB_RUN_ID.keychain-db"
-          keychain_created=true
           if ! security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain" >/dev/null 2>&1; then
             echo "RESULT=TEMPORARY_KEYCHAIN_CREATE_FAILED"
             exit 1
