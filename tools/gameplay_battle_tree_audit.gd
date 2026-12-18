@@ -160,15 +160,14 @@ func _actual_provider_encounter(gender: String, victory: bool = true) -> void:
 		if game_over != null and game_over.scene_file_path == "res://scenes/game_over_scene.tscn":
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("res://docs/qa/2026-09-07-gameplay-original-" + gender + "-game-over.png")
-			var retry_button := game_over.get_node("CenterContainer/PanelContainer/VBoxContainer/ButtonsRow/YesButton") as Button
-			await _click_control(retry_button)
+			var return_button := game_over.get_node("CenterContainer/PanelContainer/VBoxContainer/ReturnButton") as Button
+			_expect(return_button != null and return_button.text == "RETURN TO MAIN MENU", "Game Over uses the approved Return to Main Menu control")
+			await _click_control(return_button)
 			var restore_deadline := Time.get_ticks_msec() + 4000
-			while (get_tree().current_scene == null or get_tree().current_scene.scene_file_path != OAK) and Time.get_ticks_msec() < restore_deadline:
+			while (get_tree().current_scene == null or get_tree().current_scene.scene_file_path != "res://scenes/main_menu.tscn") and Time.get_ticks_msec() < restore_deadline:
 				await get_tree().process_frame
 		var restored_world := get_tree().current_scene
-		_expect(restored_world != null and restored_world.scene_file_path == OAK, "Game Over retry restores the player's saved Oakleaf world")
-		_expect(state.current_lives == state.max_lives and not state.battle_active and state.encounter_context.is_empty() and state.get_mode() == state.GameMode.EXPLORATION, "Game Over retry restores lives and clears battle state")
-		_expect(state.fixture_checkpoint_save_count == saves_before + 1, "Game Over recovery writes one refreshed safe checkpoint")
+		_expect(restored_world != null and restored_world.scene_file_path == "res://scenes/main_menu.tscn", "Approved Game Over Return to Main Menu reaches the main menu")
 	for request in transport.requests:
 		_expect(request.path == "/api/game/questions" and request.params == {"grade": "Grade 1", "difficulty": "Easy"}, gender + ": actual provider keeps the exact Grade + Difficulty API and optional Topic contract")
 

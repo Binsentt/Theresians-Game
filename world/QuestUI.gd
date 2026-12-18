@@ -99,6 +99,7 @@ func show_completed_with_dialogue() -> void:
 			"source_scene_path": source_scene_path,
 			"source_position": source_position,
 			"quest_checkpoint": GameState.current_task_index,
+			"escape_allowed": GameState.current_task_index == 2,
 			"question_scope": current_task_data.get("question_scope", {}),
 		})
 

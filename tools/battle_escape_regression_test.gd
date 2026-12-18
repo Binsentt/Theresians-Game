@@ -38,6 +38,10 @@ func _run() -> void:
 		_fail("Refusing to run battle escape test without a local-only API profile")
 		_finish()
 		return
+	var quest_ui_source := FileAccess.get_file_as_string("res://world/QuestUI.gd")
+	var oakleaf_source := FileAccess.get_file_as_string("res://scripts/oakleaf_battle_encounter.gd")
+	_check(quest_ui_source.contains("\"escape_allowed\": GameState.current_task_index == 2"), "regular QuestUI bandit entry initializes the escape eligibility flag")
+	_check(oakleaf_source.contains("\"escape_allowed\": not String(_route.get(\"encounter_id\", \"\")).ends_with(\"boss_bandit\")"), "Oakleaf battle entry keeps boss and mandatory encounters escape-restricted")
 	var existing_provider := get_tree().root.get_node_or_null(QUESTION_PROVIDER_NAME)
 	if existing_provider != null:
 		existing_provider.free()

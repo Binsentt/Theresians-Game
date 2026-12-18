@@ -65,13 +65,17 @@ func _assert_game_over_yes_is_enabled_and_connected() -> bool:
 	var game_over := GAME_OVER_SCENE.instantiate() as Control
 	add_child(game_over)
 	await get_tree().process_frame
-	var yes_button := game_over.get_node_or_null("CenterContainer/PanelContainer/VBoxContainer/ButtonsRow/YesButton") as Button
-	if yes_button == null:
-		_assert(false, "Game Over YES button exists")
+	var return_button := game_over.get_node_or_null("CenterContainer/PanelContainer/VBoxContainer/ReturnButton") as Button
+	if return_button == null:
+		_assert(false, "Game Over Return to Main Menu button exists")
 		game_over.queue_free()
 		return false
-	_assert(not yes_button.disabled, "Game Over YES remains enabled without a manual save")
-	_assert(yes_button.pressed.is_connected(Callable(game_over, "_on_yes_button_pressed")), "Game Over YES invokes hidden checkpoint recovery")
+	_assert(not return_button.disabled, "Game Over Return to Main Menu remains enabled")
+	_assert(return_button.text == "RETURN TO MAIN MENU", "Game Over uses the approved Return to Main Menu copy")
+	_assert(return_button.pressed.is_connected(Callable(game_over, "_on_return_button_pressed")), "Game Over Return invokes the approved main-menu transition")
+	_assert(game_over.get_node_or_null("Glow") != null and not game_over.get_node("Glow").visible, "Game Over does not add a duplicate glow overlay")
+	var message := game_over.get_node_or_null("CenterContainer/PanelContainer/VBoxContainer/Message") as Label
+	_assert(message != null and message.text == "You ran out of lives.", "Game Over uses the approved life-loss message")
 	var sound := game_over.get_node_or_null("GameOverSound") as AudioStreamPlayer
 	if sound != null:
 		sound.stop()
