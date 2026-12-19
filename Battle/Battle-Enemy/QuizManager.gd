@@ -304,13 +304,13 @@ func _create_escape_battle_ui() -> void:
 
 	_escape_button = Button.new()
 	_escape_button.name = "EscapeBattleButton"
-	_escape_button.text = "RUN / EXIT BATTLE"
+	_escape_button.text = "RUN"
 	_escape_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_escape_button.offset_left = -194.0
-	_escape_button.offset_top = -66.0
-	_escape_button.offset_right = -14.0
-	_escape_button.offset_bottom = -14.0
-	_escape_button.custom_minimum_size = Vector2(180.0, 52.0)
+	_escape_button.offset_left = -92.0
+	_escape_button.offset_top = -96.0
+	_escape_button.offset_right = -20.0
+	_escape_button.offset_bottom = -24.0
+	_escape_button.custom_minimum_size = Vector2(72.0, 72.0)
 	_escape_button.focus_mode = Control.FOCUS_NONE
 	_escape_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	_escape_button.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -318,7 +318,7 @@ func _create_escape_battle_ui() -> void:
 	_escape_button.z_as_relative = false
 	_escape_button.z_index = 200
 	_escape_button.add_theme_font_override("font", load(TIMER_FONT_PATH) as Font)
-	_escape_button.add_theme_font_size_override("font_size", 9)
+	_escape_button.add_theme_font_size_override("font_size", 8)
 	_escape_button.add_theme_color_override("font_color", Color("#f2d273"))
 	_escape_button.add_theme_color_override("font_hover_color", Color("#fff0bd"))
 	_escape_button.add_theme_color_override("font_pressed_color", Color("#e1b74d"))
@@ -357,11 +357,11 @@ func _make_escape_button_style(background: Color) -> StyleBoxFlat:
 	style.bg_color = background
 	style.border_color = Color("#f2d273")
 	style.set_border_width_all(3)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 8.0
-	style.content_margin_right = 8.0
-	style.content_margin_top = 6.0
-	style.content_margin_bottom = 6.0
+	style.set_corner_radius_all(36)
+	style.content_margin_left = 0.0
+	style.content_margin_right = 0.0
+	style.content_margin_top = 0.0
+	style.content_margin_bottom = 0.0
 	return style
 
 

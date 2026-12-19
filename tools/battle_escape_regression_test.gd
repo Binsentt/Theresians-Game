@@ -84,7 +84,10 @@ func _run() -> void:
 	var run_button := _battle.get_node_or_null("CanvasLayer/EscapeBattleButton") as Button
 	_check(run_button != null and run_button.visible and not run_button.disabled, "eligible regular bandit encounter exposes a touchable Run button")
 	if run_button != null:
-		_check(run_button.text == "RUN / EXIT BATTLE", "Run control clearly identifies its battle-exit action")
+		_check(run_button.text == "RUN", "Run control uses the compact label")
+		_check(run_button.custom_minimum_size == Vector2(72.0, 72.0) and run_button.size == Vector2(72.0, 72.0), "RUN is a compact touch-friendly circular control")
+		var run_style := run_button.get_theme_stylebox("normal") as StyleBoxFlat
+		_check(run_style != null and run_style.corner_radius_top_left == 36 and run_style.corner_radius_top_right == 36 and run_style.corner_radius_bottom_left == 36 and run_style.corner_radius_bottom_right == 36, "RUN has the original gold-bordered circular game style")
 		var timer := _battle.get_node("QuestionCountdown") as Timer
 		var original_question_id := String(_battle.get("_current_question_data").get("id", ""))
 		var health := int(_battle.get_node("PlayerHealth").get("health"))
