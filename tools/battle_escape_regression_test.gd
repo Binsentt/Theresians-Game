@@ -76,7 +76,7 @@ func _run() -> void:
 	GameState.encounter_context.clear()
 	await get_tree().process_frame
 
-	GameState.begin_encounter({"encounter_id": "escape-qa-regular-bandit", "source_scene_path": scene_file_path, "source_position": player.global_position, "quest_checkpoint": initial_quest_index, "escape_allowed": true})
+	GameState.begin_encounter({"encounter_id": "oakleaf_bandits2", "source_scene_path": scene_file_path, "source_position": player.global_position, "quest_checkpoint": initial_quest_index, "escape_allowed": true})
 	_battle = BATTLE_SCENE.instantiate()
 	add_child(_battle)
 	GameState.begin_battle(_battle)
@@ -115,7 +115,7 @@ func _run() -> void:
 			_check(bool(escape_result.get("success", false)) and String(escape_result.get("action", "")) == "escaped", "GameState accepts an explicitly permitted escape")
 			_check(GameState.current_task_index == initial_quest_index, "Escape does not advance or reset the quest checkpoint")
 			_check(int(GameState.encounter_context.get("retry_count", -1)) == 0, "Escape does not count as a defeat or retry")
-			_check(GameState.encounter_context.get("encounter_id") == "escape-qa-regular-bandit", "Encounter context remains available for a later re-entry")
+			_check(GameState.encounter_context.get("encounter_id") == "oakleaf_bandits2", "Encounter context remains available for a later re-entry")
 			_check(GameState.correct_answers == initial_correct and GameState.incorrect_answers == initial_incorrect, "Escape grants no answer, XP, or defeat credit")
 			_check(int(_battle.get_node("PlayerHealth").get("health")) == health, "Escape preserves current HP")
 			_check(not GameState.battle_active and GameState.get_mode() == GameState.GameMode.EXPLORATION, "Escape returns gameplay controls to exploration mode")
@@ -164,6 +164,13 @@ func _fail(description: String) -> void:
 
 
 func _finish() -> void:
+	# Battle initialization starts the shared background track. Let the real
+	# MusicManager stop and release its stream before the short-lived test exits,
+	# so the ObjectDB leak check reports game/test leaks rather than live audio.
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager != null and music_manager.has_method("stop_music"):
+		music_manager.call("stop_music")
+		await get_tree().create_timer(0.75).timeout
 	if _failures.is_empty():
 		print("BATTLE_ESCAPE_REGRESSION_TEST passed=%d failed=0" % _checks)
 		get_tree().quit(0)

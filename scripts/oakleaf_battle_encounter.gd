@@ -226,8 +226,9 @@ func _present_original_battle(world: Node2D, battle_scene_path: String) -> void:
 		world.visible = world_was_visible
 	_starting = false
 	if escaped:
-		GameState.record_encounter_escape()
-		return
+		var escape_result: Dictionary = GameState.record_encounter_escape()
+		if bool(escape_result.get("success", false)):
+			return
 	if battle_won:
 		_defeated = true
 		var encounter_id := String(_route.get("encounter_id", ""))
@@ -248,7 +249,7 @@ func _show_oakleaf_dialogue(world: Node2D, lines: Array) -> bool:
 		return false
 	_boss_dialogue_active = true
 	GameState.push_mode(GameState.GameMode.DIALOGUE)
-	await quest_ui.call("begin_dialogue", lines)
+	await quest_ui.call("begin_dialogue", lines, "Boss Bandit")
 	if _boss_dialogue_active and GameState.get_mode() == GameState.GameMode.DIALOGUE:
 		GameState.pop_mode()
 	_boss_dialogue_active = false

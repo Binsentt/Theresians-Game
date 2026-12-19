@@ -118,6 +118,12 @@ func _run() -> void:
 			await _capture_game_viewport(battle, "male_vs_bandit_next_question_02-00")
 		battle.queue_free()
 		await process_frame
+		if OS.get_environment("BATTLE_UI_CAPTURE_REAL_TIMEOUT") == "1":
+			# The regular local-QA run covers every battle route and all short
+			# deterministic timer cases. Keep the real 120-second acceptance run
+			# focused so it stays inside the CI job's per-test time budget.
+			_finish()
+			return
 
 	await _test_answers_and_boundary_race()
 	await _test_timeout_damage_reset_pause_and_defeat()

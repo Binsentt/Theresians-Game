@@ -1888,7 +1888,11 @@ func record_encounter_loss() -> Dictionary:
 	if get_mode() == GameMode.BATTLE:
 		pop_mode()
 
-	if retry_count < MAX_ENCOUNTER_LOSSES:
+	# Retry bookkeeping cannot keep a zero-life player in a retryable encounter.
+	# Battle UI owns the per-question heart loss; once those lives are exhausted,
+	# return to the saved checkpoint flow immediately instead of leaving the
+	# restored world with no Game Over presentation.
+	if retry_count < MAX_ENCOUNTER_LOSSES and current_lives > 0:
 		_restore_encounter_return_position()
 		var retry_result := {
 			"retry_count": retry_count,
@@ -1915,10 +1919,18 @@ func record_encounter_loss() -> Dictionary:
 	}
 
 
+func is_escape_allowed_encounter_id(encounter_id: String) -> bool:
+	var normalized_id := encounter_id.strip_edges().to_lower()
+	return normalized_id in OAKLEAF_BANDIT_IDS \
+			or normalized_id in DEEP_FOREST_BANDIT_IDS \
+			or normalized_id in PINEHILL_BANDIT_IDS
+
+
 func can_escape_current_encounter() -> bool:
-	return battle_active \
-			and not encounter_context.is_empty() \
-			and bool(encounter_context.get("escape_allowed", false))
+	if not battle_active or encounter_context.is_empty():
+		return false
+	var encounter_id := String(encounter_context.get("encounter_id", ""))
+	return is_escape_allowed_encounter_id(encounter_id) and bool(encounter_context.get("escape_allowed", false))
 
 
 func record_encounter_escape() -> Dictionary:

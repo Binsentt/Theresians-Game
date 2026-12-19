@@ -358,7 +358,7 @@ func _load_playable_world(scene_path: String, game_state: Node) -> void:
 	if controls_scene != null:
 		var controls := controls_scene.instantiate()
 		world_root.add_child(controls)
-		action_button_preview = controls.get_node_or_null("Root/ActionMargin/ActionPanel/ActionButton") as Control
+		action_button_preview = controls.get_node_or_null("Root/ActionMargin/ActionButton") as Control
 	var settings_packed := load("res://scenes/Settings-Ingame/settings_ingame.tscn") as PackedScene
 	if settings_packed != null:
 		settings_scene_instance = settings_packed.instantiate() as Control

@@ -11,9 +11,11 @@ class BanditDialogueStub extends Node:
     signal release_requested
 
     var calls := 0
+    var speaker_name := ""
 
-    func show_completed_with_dialogue() -> void:
+    func show_completed_with_dialogue(value: String = "") -> void:
         calls += 1
+        speaker_name = value
         await release_requested
 
 
@@ -46,6 +48,13 @@ func _run() -> void:
 
     GameState.set_mode(original_mode)
     GameState.current_task_index = original_task_index
+    # The notification manager deliberately uses timers for presentation-only
+    # panels. Cancel its final fixture and let any suspended notification task
+    # resume before the test runner exits.
+    if manager != null and manager.has_method("_on_progression_session_reset"):
+        manager.call("_on_progression_session_reset", "quest_dialogue_test_cleanup")
+    await get_tree().create_timer(3.3).timeout
+    await get_tree().process_frame
 
     var result_file := FileAccess.open("user://quest_presentation_dialogue_regression_test_result.json", FileAccess.WRITE)
     if result_file != null:
@@ -54,13 +63,11 @@ func _run() -> void:
 
     if _failures.is_empty():
         print("quest_presentation_dialogue_regression_test: PASS")
-        await get_tree().create_timer(1.0).timeout
         get_tree().quit(0)
         return
 
     for failure in _failures:
         push_error(failure)
-    await get_tree().create_timer(1.0).timeout
     get_tree().quit(1)
 
 
@@ -365,6 +372,10 @@ func _exercise_adapter_guards(canvas_layer: CanvasLayer) -> void:
         bandit_ui.calls == 1,
         "Bandit dialogue adapter must invoke the existing battle continuation once."
     )
+    _expect(
+        bandit_ui.speaker_name == bandit.speaker_name,
+        "Bandit dialogue adapter passes its assigned role name to the dialogue host."
+    )
 
     teacher.queue_free()
     teacher_ui.queue_free()
@@ -375,6 +386,7 @@ func _exercise_adapter_guards(canvas_layer: CanvasLayer) -> void:
 func _exercise_scene_contracts(_manager: Node) -> void:
     var oak_leaf_source := _read_source("res://scenes/oak_leaf_village.tscn")
     var greeting_source := _read_source("res://NPC/Npc/old_adult_women_Dialog.gd")
+    var task_adapter_source := _read_source("res://scripts/task_dialogue_adapter.gd")
     _expect(
         oak_leaf_source.count("[node name=\"DialoguePanel\" type=\"PanelContainer\" parent=\"CanvasLayer\"") == 1,
         "Oak Leaf must contain exactly one shared DialoguePanel."
@@ -395,14 +407,29 @@ func _exercise_scene_contracts(_manager: Node) -> void:
         "The existing GameHUD Current Quest presentation remains the persistent objective owner."
     )
     var mobile_source := _read_source("res://ui/mobile_controls.tscn")
+    var mobile_scene := load("res://ui/mobile_controls.tscn").instantiate() as CanvasLayer
+    var movement_buttons := mobile_scene.get_node_or_null("Root/MovementMargin/MovementBox") as Control
+    var action_button := mobile_scene.get_node_or_null("Root/ActionMargin/ActionButton") as Control
     _expect(
-        mobile_source.contains("ActionButton") and mobile_source.contains("MovementPanel"),
-        "The existing D-pad and Interact control nodes remain present."
+        mobile_source.contains("ActionButton") and movement_buttons != null and action_button != null,
+        "The approved D-pad and Interact controls remain present without background panels."
     )
     _expect(
+        mobile_scene.get_node_or_null("Root/MovementMargin/MovementPanel") == null
+            and mobile_scene.get_node_or_null("Root/ActionMargin/ActionPanel") == null,
+        "The owner-approved transparent D-pad and ACT wrapper panels remain removed."
+    )
+    mobile_scene.free()
+    _expect(
         greeting_source.contains("func show_dialogue_timed()")
-            and greeting_source.contains("await quest_ui.begin_dialogue([greeting_message])"),
+            and greeting_source.contains("await quest_ui.begin_dialogue([greeting_message], npc_display_name)"),
         "Existing NPC greeting wiring must retain its public entry point and use the shared deliberate-input dialogue flow."
+    )
+    _expect(
+        task_adapter_source.contains("@export var speaker_name: String = \"\"")
+            and task_adapter_source.contains("await quest_ui.show_completed_with_dialogue(speaker_name)")
+            and oak_leaf_source.contains("speaker_name = \"Bandit\""),
+        "The first Bandit interaction must pass its role-based speaker name into the shared dialogue panel."
     )
 
 

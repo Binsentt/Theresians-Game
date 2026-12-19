@@ -4,6 +4,7 @@ signal dialogue_closed
 
 @onready var panel: Control = $DialoguePanel
 @onready var label: Label = $DialoguePanel/DialogueContent/DialogueLabel
+@onready var speaker_label: Label = $DialoguePanel/DialogueContent/SpeakerNameLabel
 
 var _lines: Array[String] = []
 var _line_index := 0
@@ -75,7 +76,7 @@ func _finish_dialogue(completed: bool) -> void:
 	dialogue_closed.emit()
 
 
-func show_lines(lines: Array) -> bool:
+func show_lines(lines: Array, speaker_name: String = "") -> bool:
 	_lines.clear()
 	for value in lines:
 		var line := String(value).strip_edges()
@@ -85,6 +86,8 @@ func show_lines(lines: Array) -> bool:
 		_finish_dialogue(false)
 		return false
 	_line_index = 0
+	speaker_label.text = speaker_name.strip_edges()
+	speaker_label.visible = not speaker_label.text.is_empty()
 	_await_release = true
 	_pointer_held = false
 	_last_advance_frame = -1

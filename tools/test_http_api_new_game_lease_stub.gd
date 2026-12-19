@@ -33,8 +33,10 @@ func request_post(path: String, payload: Dictionary, _timeout_ms: int = -1) -> D
 				"can_play": true,
 				"session_id": 9001,
 				"session_credential": "test-issued-lease-credential",
-				"remaining_seconds": 3599,
-				"remaining_minutes": 60,
+				# Model a Student who already used 13 minutes today. Starting a
+				# New Game must retain the server-authoritative remainder.
+				"remaining_seconds": 2820,
+				"remaining_minutes": 47,
 				"daily_limit_minutes": 60,
 				"expires_at": "2030-01-01T01:00:00.000Z",
 				"learning_cycle": {

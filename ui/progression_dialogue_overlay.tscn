@@ -28,7 +28,7 @@ anchors_preset = -1
 anchor_left = 0.06
 anchor_top = 0.55
 anchor_right = 0.76
-anchor_bottom = 0.83
+anchor_bottom = 0.8
 offset_right = 0.0
 grow_horizontal = 2
 mouse_filter = 0
@@ -37,6 +37,20 @@ theme_override_styles/panel = SubResource("StyleBox_dialogue")
 [node name="DialogueContent" type="VBoxContainer" parent="DialoguePanel"]
 layout_mode = 2
 theme_override_constants/separation = 4
+mouse_filter = 2
+
+[node name="SpeakerNameLabel" type="Label" parent="DialoguePanel/DialogueContent"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94902, 0.823529, 0.443137, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 2
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 8
+text = ""
+horizontal_alignment = 0
+vertical_alignment = 1
+autowrap_mode = 0
 mouse_filter = 2
 
 [node name="DialogueLabel" type="Label" parent="DialoguePanel/DialogueContent"]

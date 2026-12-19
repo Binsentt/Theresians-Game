@@ -17,7 +17,8 @@ const MAP_REFRESH_INTERVAL_SECONDS := 0.12
 @onready var quest_label: Label = $QuestGuide/QuestContent/QuestLabel
 @onready var quest_heading: Label = $QuestGuide/QuestContent/HeadingRow/Heading
 @onready var game_over_overlay: Control = $GameOverOverlay
-@onready var return_button: Button = $GameOverOverlay/PanelContainer/VBoxContainer/ReturnButton
+@onready var yes_button: Button = $GameOverOverlay/PanelContainer/VBoxContainer/ButtonsRow/YesButton
+@onready var no_button: Button = $GameOverOverlay/PanelContainer/VBoxContainer/ButtonsRow/NoButton
 @onready var time_margin: MarginContainer = $TimeMargin
 
 var _last_time_visual_state := ""
@@ -64,6 +65,8 @@ var _map_exit_position := Vector2.INF
 var _map_exit_node: Node2D
 var _interior_world_bandit_count := 0
 var _lives_game_over := false
+var _game_over_retry_in_progress := false
+var _game_over_return_in_progress := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -88,8 +91,10 @@ func _ready() -> void:
 		GameState.game_over.connect(_on_game_over)
 	if not GameState.time_limit_reached.is_connected(_on_time_limit_reached):
 		GameState.time_limit_reached.connect(_on_time_limit_reached)
-	if not return_button.pressed.is_connected(_on_return_button_pressed):
-		return_button.pressed.connect(_on_return_button_pressed)
+	if not yes_button.pressed.is_connected(_on_yes_button_pressed):
+		yes_button.pressed.connect(_on_yes_button_pressed)
+	if not no_button.pressed.is_connected(_on_no_button_pressed):
+		no_button.pressed.connect(_on_no_button_pressed)
 	# Seed the first QuestGuide layout synchronously so its wrapping Label never
 	# exposes the one-pixel-width/full-height fallback between scene entry and
 	# the first rendered frame.
@@ -888,43 +893,103 @@ func _apply_time_visual_state(state: String) -> void:
 func _on_game_over() -> void:
 	if game_over_overlay == null or game_over_overlay.visible:
 		return
+	_raise_game_over_overlay_above_notifications()
 	_lives_game_over = true
+	_game_over_retry_in_progress = false
+	_game_over_return_in_progress = false
 	InputManager.lock_input("game_over")
 	var label := get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/Label") as Label
 	var description := get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/Description") as Label
 	if label != null:
 		label.text = "GAME OVER"
 	if description != null:
-		description.text = "You ran out of lives."
+		description.text = "Do you want to try again?"
+	yes_button.text = "YES"
+	yes_button.visible = true
+	yes_button.disabled = false
+	no_button.text = "NO"
+	no_button.visible = true
+	no_button.disabled = false
 	_layout_game_over_overlay()
 	game_over_overlay.visible = true
+	_layout_game_over_overlay()
+	call_deferred("_layout_game_over_overlay")
 
 
 func _on_time_limit_reached() -> void:
+	_raise_game_over_overlay_above_notifications()
 	_lives_game_over = false
+	_game_over_retry_in_progress = false
+	_game_over_return_in_progress = false
 	InputManager.lock_input("daily_time_limit")
 	var label := get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/Label") as Label
 	var description := get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/Description") as Label
 	if label != null:
 		label.text = "DAILY PLAYTIME COMPLETE"
-		label.add_theme_font_size_override("font_size", 16)
+		label.add_theme_font_size_override("font_size", 12)
 	if description != null:
 		description.text = "You have reached today's playtime limit.\nYour progress has been saved."
 		description.add_theme_font_size_override("font_size", 11)
 	if game_over_overlay != null:
+		yes_button.visible = false
+		no_button.text = "RETURN TO MAIN MENU"
+		no_button.visible = true
 		_layout_game_over_overlay()
 		game_over_overlay.visible = true
-	if return_button != null:
-		return_button.add_theme_font_size_override("font_size", 13)
-		return_button.disabled = false
+		_layout_game_over_overlay()
+		call_deferred("_layout_game_over_overlay")
+	no_button.add_theme_font_size_override("font_size", 11)
+	no_button.disabled = false
 
 
 func show_time_limit_reached() -> void:
 	_on_time_limit_reached()
 
 
-func _on_return_button_pressed() -> void:
-	return_button.disabled = true
+func _raise_game_over_overlay_above_notifications() -> void:
+	# Quest completion notices use their own CanvasLayer, which can be above the
+	# regular HUD. A terminal modal must remain readable and interactive even if
+	# a notice is still fading out when the player loses the final life or time.
+	var notification_manager := get_node_or_null("/root/QuestNotificationManager")
+	var notification_layer: CanvasLayer
+	if notification_manager != null:
+		notification_layer = notification_manager.get("_root_layer") as CanvasLayer
+	layer = maxi(layer, notification_layer.layer + 1 if notification_layer != null else 3)
+
+
+func _on_yes_button_pressed() -> void:
+	if not _lives_game_over or _game_over_retry_in_progress or _game_over_return_in_progress:
+		return
+	_game_over_retry_in_progress = true
+	yes_button.disabled = true
+	no_button.disabled = true
+	var recovery: Dictionary = GameState.restore_game_over_checkpoint()
+	if not bool(recovery.get("ok", false)):
+		_game_over_retry_in_progress = false
+		yes_button.disabled = false
+		no_button.disabled = false
+		push_warning("Game Over retry could not restore the active Student checkpoint; the Student identity was retained.")
+		return
+	var scene_path := String(recovery.get("scene_path", ""))
+	if scene_path.is_empty():
+		scene_path = GameState.START_SCENE_PATH
+	get_tree().paused = false
+	InputManager.unlock_input("game_over")
+	InputManager.unlock_input("daily_time_limit")
+	var change_result := get_tree().change_scene_to_file(scene_path)
+	if change_result != OK:
+		_game_over_retry_in_progress = false
+		yes_button.disabled = false
+		no_button.disabled = false
+		push_error("Game Over retry could not open the restored gameplay scene: %s" % scene_path)
+
+
+func _on_no_button_pressed() -> void:
+	if _game_over_retry_in_progress or _game_over_return_in_progress:
+		return
+	_game_over_return_in_progress = true
+	yes_button.disabled = true
+	no_button.disabled = true
 	if _lives_game_over:
 		if RemoteSync != null and RemoteSync.has_method("request_end_playtime_session"):
 			await RemoteSync.request_end_playtime_session()
@@ -934,7 +999,12 @@ func _on_return_button_pressed() -> void:
 	get_tree().paused = false
 	InputManager.unlock_input("game_over")
 	InputManager.unlock_input("daily_time_limit")
-	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	var change_result := get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	if change_result != OK:
+		_game_over_return_in_progress = false
+		no_button.disabled = false
+		yes_button.disabled = false
+		push_error("Game Over could not return to the Main Menu.")
 
 
 func _build_settings_overlay() -> void:
@@ -1264,51 +1334,37 @@ func _layout_game_over_overlay() -> void:
 	var title := game_over_overlay.get_node_or_null("PanelContainer/VBoxContainer/Label") as Label
 	var description := game_over_overlay.get_node_or_null("PanelContainer/VBoxContainer/Description") as Label
 	var spacer := game_over_overlay.get_node_or_null("PanelContainer/VBoxContainer/ContentSpacer") as Control
-	if panel == null or content == null or title == null or description == null or return_button == null:
+	var buttons_row := game_over_overlay.get_node_or_null("PanelContainer/VBoxContainer/ButtonsRow") as HBoxContainer
+	if panel == null or content == null or title == null or description == null or buttons_row == null or yes_button == null or no_button == null:
 		return
 	var safe := _safe_viewport_rect()
-	var title_font := title.get_theme_font("font")
-	var title_size := title.get_theme_font_size("font_size")
-	var button_font := return_button.get_theme_font("font")
-	var button_size := return_button.get_theme_font_size("font_size")
-	var required_text_width := 0.0
-	if title_font != null:
-		required_text_width = title_font.get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, title_size).x
-	if button_font != null:
-		required_text_width = maxf(required_text_width, button_font.get_string_size(return_button.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, button_size).x)
-	var maximum_width := maxf(1.0, minf(460.0, safe.size.x - 24.0))
-	var panel_width := minf(maximum_width, maxf(320.0, required_text_width + 40.0))
-	var style := panel.get_theme_stylebox("panel")
-	var style_minimum := style.get_minimum_size().y if style != null else 32.0
-	var title_height := title_font.get_height(title_size) if title_font != null else float(title_size + 4)
-	var description_font := description.get_theme_font("font")
-	var description_size := description.get_theme_font_size("font_size")
+	var panel_width := minf(340.0, maxf(1.0, safe.size.x - 24.0))
+	var panel_height := minf(170.0, maxf(1.0, safe.size.y - 24.0))
 	var available_text_width := maxf(1.0, panel_width - 40.0)
 	description.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	description.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	description.custom_minimum_size = Vector2(available_text_width, 0.0)
 	description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var description_lines := _estimate_text_lines(description.text, description_font, description_size, available_text_width)
-	var description_height := description_font.get_height(description_size) * description_lines if description_font != null else float((description_size + 2) * description_lines)
-	var button_text_width := button_font.get_string_size(return_button.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, button_size).x if button_font != null else 220.0
-	var touch_width := minf(maxf(1.0, panel_width - 40.0), maxf(288.0, button_text_width + 28.0))
-	return_button.custom_minimum_size = Vector2(touch_width, 48.0)
-	return_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	return_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	buttons_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons_row.add_theme_constant_override("separation", 12)
+	var retry_width := minf(126.0, maxf(96.0, (panel_width - 56.0) * 0.5))
+	yes_button.custom_minimum_size = Vector2(retry_width, 48.0)
+	no_button.custom_minimum_size = Vector2(retry_width, 48.0) if yes_button.visible else Vector2(minf(280.0, panel_width - 40.0), 48.0)
+	yes_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	no_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	yes_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	no_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	title.custom_minimum_size = Vector2(available_text_width, 0.0)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if spacer != null:
-		spacer.custom_minimum_size = Vector2(0.0, 10.0)
+		spacer.custom_minimum_size = Vector2(0.0, 4.0)
 		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 10)
-	var spacer_height := 10.0 if spacer != null else 0.0
-	var panel_height := style_minimum + title_height + description_height + spacer_height + 48.0 + 30.0
-	# Container children can require more height than the text estimate (font
-	# outline and theme minimums are included by Control). Measure the real minimum
-	# before centering so the PanelContainer cannot grow below its pre-centered top.
-	panel_height = maxf(panel_height, panel.get_combined_minimum_size().y)
+	content.add_theme_constant_override("separation", 8)
 	var panel_size := Vector2(panel_width, panel_height)
 	panel.custom_minimum_size = panel_size
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)

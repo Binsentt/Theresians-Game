@@ -7,11 +7,13 @@ var _major_capture_index := 0
 var _major_captures: Array[String] = []
 
 func _ready() -> void:
-	# Root siblings cannot be removed while the fixture enters the tree.
-	# Disable live transport now; deferred _run removes it before fixture work.
+	# Keep the application autoload contract intact; the inherited final UI
+	# fixture places HttpApi in no-network, fail-closed mode.
 	var live_http := get_node_or_null("/root/HttpApi")
 	if live_http != null:
 		live_http.set("base_url", "")
+		live_http.set("local_qa_only", false)
+		live_http.set("android_qa_mode", true)
 		live_http.process_mode = Node.PROCESS_MODE_DISABLED
 	var live_sync := get_node_or_null("/root/RemoteSync")
 	if live_sync != null:
@@ -21,8 +23,6 @@ func _ready() -> void:
 func _run() -> void:
 	_major_output_path = _major_unique_path("res://docs/qa/2026-09-07-major-ui-runtime-" + _major_run_stamp, "json")
 	print("MAJOR_UI_OUTPUT " + _major_output_path)
-	for autoload_name in ["RemoteSync", "HttpApi", "QuestionProvider"]:
-		get_node("/root/" + autoload_name).free()
 	state = get_node("/root/GameState")
 	state.set_script(load("res://tools/preservation_regression_state.gd"))
 	state.fixture_path = _major_unique_path("user://saves/major_ui_" + _major_run_stamp, "json")

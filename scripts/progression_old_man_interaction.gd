@@ -222,7 +222,7 @@ func _show_wizard_thanks_dialogue() -> void:
 	var overlay: CanvasLayer = DIALOGUE_OVERLAY.instantiate()
 	get_tree().current_scene.add_child(overlay)
 	overlay.tree_exiting.connect(_on_thanks_overlay_exiting)
-	var completed: bool = await overlay.show_lines(WIZARD_THANKS_LINES)
+	var completed: bool = await overlay.show_lines(WIZARD_THANKS_LINES, "Old Lady")
 	if is_instance_valid(overlay):
 		overlay.queue_free()
 	if not completed:
@@ -268,7 +268,7 @@ func interact() -> bool:
 	var overlay: CanvasLayer = DIALOGUE_OVERLAY.instantiate()
 	get_tree().current_scene.add_child(overlay)
 	overlay.tree_exiting.connect(_on_intro_overlay_exiting)
-	var completed: bool = await overlay.show_lines(DIALOGUE_LINES)
+	var completed: bool = await overlay.show_lines(DIALOGUE_LINES, "Old Lady")
 	if is_instance_valid(overlay):
 		overlay.queue_free()
 	if completed:

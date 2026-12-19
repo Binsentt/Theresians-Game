@@ -266,6 +266,7 @@ jobs:
 
           tests=(
             "tools/debug_api_startup_isolation_test.gd|default-startup"
+            "tools/main_menu_quit_confirmation_test.gd|local-qa"
             "tools/remote_sync_local_qa_playtime_isolation_test.gd|local-qa"
             "tools/activity_duration_normalization_test.tscn|local-qa"
             "tools/device_installation_scope_test.tscn|local-qa"

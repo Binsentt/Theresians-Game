@@ -4,30 +4,6 @@
 [ext_resource type="FontFile" uid="uid://e1m7150gckir" path="res://Font/PressStart2P.ttf" id="2_font"]
 [ext_resource type="Script" uid="uid://qjr1v7ytd2nl" path="res://scripts/touch_hold_button.gd" id="3_touch_hold_button"]
 
-[sub_resource type="StyleBoxFlat" id="1_panel_style"]
-bg_color = Color(0.145098, 0.0705882, 0.0313726, 0.82)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(0.847059, 0.65098, 0.368627, 0.95)
-corner_radius_top_left = 24
-corner_radius_top_right = 24
-corner_radius_bottom_right = 24
-corner_radius_bottom_left = 24
-
-[sub_resource type="StyleBoxFlat" id="6_movement_panel_transparent"]
-bg_color = Color(0, 0, 0, 0)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(0, 0, 0, 0)
-corner_radius_top_left = 24
-corner_radius_top_right = 24
-corner_radius_bottom_right = 24
-corner_radius_bottom_left = 24
-
 [sub_resource type="StyleBoxFlat" id="2_button_style"]
 bg_color = Color(0.321569, 0.152941, 0.0705882, 0.96)
 border_width_left = 2
@@ -103,20 +79,15 @@ theme_override_constants/margin_top = 10
 theme_override_constants/margin_right = 10
 theme_override_constants/margin_bottom = 10
 
-[node name="MovementPanel" type="PanelContainer" parent="Root/MovementMargin" unique_id=210260676]
-layout_mode = 2
-mouse_filter = 2
-theme_override_styles/panel = SubResource("6_movement_panel_transparent")
-
-[node name="MovementBox" type="VBoxContainer" parent="Root/MovementMargin/MovementPanel" unique_id=506590944]
+[node name="MovementBox" type="VBoxContainer" parent="Root/MovementMargin" unique_id=506590944]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="TopRow" type="HBoxContainer" parent="Root/MovementMargin/MovementPanel/MovementBox" unique_id=1575310136]
+[node name="TopRow" type="HBoxContainer" parent="Root/MovementMargin/MovementBox" unique_id=1575310136]
 layout_mode = 2
 alignment = 1
 
-[node name="UpButton" type="Button" parent="Root/MovementMargin/MovementPanel/MovementBox/TopRow" unique_id=1237674544]
+[node name="UpButton" type="Button" parent="Root/MovementMargin/MovementBox/TopRow" unique_id=1237674544]
 custom_minimum_size = Vector2(70, 70)
 layout_mode = 2
 focus_mode = 0
@@ -131,11 +102,11 @@ theme_override_styles/hover = SubResource("3_button_pressed")
 text = "▲"
 script = ExtResource("3_touch_hold_button")
 
-[node name="MiddleRow" type="HBoxContainer" parent="Root/MovementMargin/MovementPanel/MovementBox" unique_id=129177186]
+[node name="MiddleRow" type="HBoxContainer" parent="Root/MovementMargin/MovementBox" unique_id=129177186]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="LeftButton" type="Button" parent="Root/MovementMargin/MovementPanel/MovementBox/MiddleRow" unique_id=707827696]
+[node name="LeftButton" type="Button" parent="Root/MovementMargin/MovementBox/MiddleRow" unique_id=707827696]
 custom_minimum_size = Vector2(65, 65)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -151,11 +122,11 @@ theme_override_styles/hover = SubResource("3_button_pressed")
 text = "◀"
 script = ExtResource("3_touch_hold_button")
 
-[node name="CenterSpacer" type="Control" parent="Root/MovementMargin/MovementPanel/MovementBox/MiddleRow" unique_id=22683657]
+[node name="CenterSpacer" type="Control" parent="Root/MovementMargin/MovementBox/MiddleRow" unique_id=22683657]
 custom_minimum_size = Vector2(25, 70)
 layout_mode = 2
 
-[node name="RightButton" type="Button" parent="Root/MovementMargin/MovementPanel/MovementBox/MiddleRow" unique_id=1896097769]
+[node name="RightButton" type="Button" parent="Root/MovementMargin/MovementBox/MiddleRow" unique_id=1896097769]
 custom_minimum_size = Vector2(70, 70)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -171,11 +142,11 @@ theme_override_styles/hover = SubResource("3_button_pressed")
 text = "▶"
 script = ExtResource("3_touch_hold_button")
 
-[node name="BottomRow" type="HBoxContainer" parent="Root/MovementMargin/MovementPanel/MovementBox" unique_id=1009466165]
+[node name="BottomRow" type="HBoxContainer" parent="Root/MovementMargin/MovementBox" unique_id=1009466165]
 layout_mode = 2
 alignment = 1
 
-[node name="DownButton" type="Button" parent="Root/MovementMargin/MovementPanel/MovementBox/BottomRow" unique_id=748696348]
+[node name="DownButton" type="Button" parent="Root/MovementMargin/MovementBox/BottomRow" unique_id=748696348]
 custom_minimum_size = Vector2(70, 70)
 layout_mode = 2
 focus_mode = 0
@@ -208,11 +179,7 @@ theme_override_constants/margin_top = 10
 theme_override_constants/margin_right = 10
 theme_override_constants/margin_bottom = 10
 
-[node name="ActionPanel" type="PanelContainer" parent="Root/ActionMargin" unique_id=1273669656]
-layout_mode = 2
-theme_override_styles/panel = SubResource("1_panel_style")
-
-[node name="ActionButton" type="Button" parent="Root/ActionMargin/ActionPanel" unique_id=277743831]
+[node name="ActionButton" type="Button" parent="Root/ActionMargin" unique_id=277743831]
 custom_minimum_size = Vector2(112, 112)
 layout_mode = 2
 focus_mode = 0

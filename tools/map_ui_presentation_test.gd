@@ -161,7 +161,9 @@ func _timeout_presentation() -> void:
 	var heading := panel.get_node("VBoxContainer/Label") as Label
 	var description := panel.get_node("VBoxContainer/Description") as Label
 	var spacer := panel.get_node("VBoxContainer/ContentSpacer") as Control
-	var button := panel.get_node("VBoxContainer/ReturnButton") as Button
+	var buttons_row := panel.get_node("VBoxContainer/ButtonsRow") as HBoxContainer
+	var yes_button := buttons_row.get_node("YesButton") as Button
+	var button := buttons_row.get_node("NoButton") as Button
 	var old_style := panel.get_theme_stylebox("panel")
 	var old_minutes: int = state.playtime_limit_minutes
 	_expect(heading.text == "GAME OVER" and heading.get_theme_font_size("font_size") == 20, "Normal game-over presentation remains original before timeout")
@@ -176,10 +178,11 @@ func _timeout_presentation() -> void:
 		var rect := panel.get_global_rect()
 		var heading_rect := heading.get_global_rect()
 		var description_rect := description.get_global_rect()
-		_expect(rect.size.x <= 460.0 and rect.size.y < 190.0, "Timeout compact panel size at " + str(dimensions))
+		_expect(rect.size.x <= 340.0 and rect.size.y <= 170.0, "Timeout preserves the compact 340x170 panel at " + str(dimensions))
 		_expect(rect.get_center().is_equal_approx(viewport * 0.5), "Timeout preserves center at " + str(dimensions))
-		_expect(heading.get_theme_font_size("font_size") == 16 and description.get_theme_font_size("font_size") == 11 and button.get_theme_font_size("font_size") == 13, "Timeout modest font sizes at " + str(dimensions))
+		_expect(heading.get_theme_font_size("font_size") == 12 and description.get_theme_font_size("font_size") == 11 and button.get_theme_font_size("font_size") == 11, "Timeout text fits the compact panel at modest readable font sizes at " + str(dimensions))
 		_expect(heading.text == "DAILY PLAYTIME COMPLETE" and description.text == "You have reached today's playtime limit.\nYour progress has been saved." and button.text == "RETURN TO MAIN MENU", "Daily-limit modal uses the approved saved-progress wording")
+		_expect(not yes_button.visible and buttons_row.alignment == BoxContainer.ALIGNMENT_CENTER, "Daily-limit modal cannot retry and centers its single safe action")
 		var button_rect := button.get_global_rect()
 		_expect(button.is_visible_in_tree() and not button.disabled and rect.encloses(button_rect), "Timeout Return button is visible, enabled, and contained by its panel at " + str(dimensions))
 		_expect(overlay.z_index >= 100 and overlay.mouse_filter == Control.MOUSE_FILTER_STOP, "Game-over modal draws above and blocks background HUD interaction at " + str(dimensions))

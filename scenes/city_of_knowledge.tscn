@@ -1056,6 +1056,7 @@ position = Vector2(1166, 338)
 
 [node name="Visual" parent="adult-male_npc" index="0"]
 greeting_message = "Welcome to the City of Knowledge. The school is just ahead."
+npc_display_name = "Elias"
 
 [node name="FootCollision" parent="adult-male_npc" index="1"]
 position = Vector2(0, 5.86124)
@@ -1074,6 +1075,10 @@ interaction_priority = 20
 [node name="city_npc" parent="." unique_id=822584812 instance=ExtResource("18_fnfvr")]
 position = Vector2(936, 306)
 
+[node name="CityNpc" parent="city_npc" index="0"]
+npc_display_name = "Nia"
+greeting_message = "The city is busy today. Good luck with your studies!"
+
 [node name="Area2D" type="Area2D" parent="city_npc" unique_id=1749272782]
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="city_npc/Area2D" unique_id=1893610721]
@@ -1090,6 +1095,7 @@ position = Vector2(983, 420)
 [node name="Visual" parent="old_adult_women" index="0"]
 script = ExtResource("29_greeting")
 greeting_message = "Every challenge teaches you something new."
+npc_display_name = "Ada"
 
 [node name="FootCollision" parent="old_adult_women" index="1"]
 position = Vector2(0, 5.0622)
@@ -1111,6 +1117,7 @@ position = Vector2(809, 206)
 [node name="Visual" parent="old_npc" index="0"]
 animation = &"walk_down"
 greeting_message = "The path through the City of Knowledge leads to Pinehill Village."
+npc_display_name = "Cedric"
 
 [node name="FootCollision" parent="old_npc" index="1"]
 position = Vector2(0, 4.9588)
@@ -1132,6 +1139,7 @@ position = Vector2(894, 496)
 [node name="Visual" parent="girl_npc" index="0"]
 animation = &"walk_right"
 greeting_message = "I heard Pinehill Village is beyond the City of Knowledge."
+npc_display_name = "Mira"
 
 [node name="FootCollision" parent="girl_npc" index="1"]
 position = Vector2(0, 5.3768)
@@ -1169,23 +1177,23 @@ position = Vector2(128, 508)
 position = Vector2(1176, 86)
 
 [node name="Bandits" parent="." unique_id=8116170 instance=ExtResource("26_gdmg8")]
-position = Vector2(273, 267)
+position = Vector2(114, 487)
 initial_facing_animation = "right"
 
 [node name="Bandits2" parent="." unique_id=1760417206 instance=ExtResource("26_gdmg8")]
-position = Vector2(179, 382)
+position = Vector2(171, 463)
 initial_facing_animation = "left"
 
 [node name="Bandits3" parent="." unique_id=1038880827 instance=ExtResource("26_gdmg8")]
-position = Vector2(131, 319)
+position = Vector2(84, 425)
 initial_facing_animation = "right"
 
 [node name="Bandits4" parent="." unique_id=334121162 instance=ExtResource("26_gdmg8")]
-position = Vector2(136, 84)
+position = Vector2(265, 325)
 initial_facing_animation = "up"
 
 [node name="Bandits5" parent="." unique_id=1613646875 instance=ExtResource("26_gdmg8")]
-position = Vector2(243, 43)
+position = Vector2(327, 237)
 
 [node name="City-of-knowlwedge-to-PineHill" parent="." unique_id=1162980262 instance=ExtResource("27_053uc")]
 position = Vector2(128, 534)

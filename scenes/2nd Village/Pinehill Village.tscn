@@ -664,6 +664,9 @@ scale = Vector2(0.468, 0.2301)
 [node name="old_npc" parent="." unique_id=207617385 instance=ExtResource("20_smsue")]
 position = Vector2(178, 284)
 
+[node name="Visual" parent="old_npc" index="0"]
+npc_display_name = "Soren"
+
 [node name="Area2D" type="Area2D" parent="old_npc" unique_id=1830122632]
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="old_npc/Area2D" unique_id=338502921]
@@ -681,6 +684,7 @@ position = Vector2(246, 106)
 greeting_message = "We need someone brave enough to defeat the Wizard!"
 greeting_before_wizard = "We need someone brave enough to defeat the Wizard!"
 greeting_after_wizard = "You did it! We can finally live peacefully again!"
+npc_display_name = "Talia"
 
 [node name="FootCollision" parent="male-npc" index="1"]
 position = Vector2(0, 7.3986)
@@ -703,6 +707,7 @@ position = Vector2(374, 332)
 greeting_message = "Help us, please! Everyone is scared!"
 greeting_before_wizard = "Help us, please! Everyone is scared!"
 greeting_after_wizard = "Thank youuu! You're our hero!"
+npc_display_name = "Faye"
 
 [node name="FootCollision" parent="girl_npc" index="1"]
 position = Vector2(0, 5.3768)
@@ -724,6 +729,7 @@ scale = Vector2(0.12, 0.12)
 
 [node name="Visual" parent="villager-male" index="0"]
 scale = Vector2(1, 1)
+npc_display_name = "Rowan"
 
 [node name="Area2D" type="Area2D" parent="villager-male" unique_id=1575229447]
 
@@ -742,6 +748,7 @@ position = Vector2(391, 457)
 greeting_message = "Please save Pinehill. We're counting on you!"
 greeting_before_wizard = "Please save Pinehill. We're counting on you!"
 greeting_after_wizard = "Thank you for saving all of us. We'll never forget you!"
+npc_display_name = "Elowen"
 
 [node name="FootCollision" parent="villager-female" index="1"]
 position = Vector2(0, 5.3482)

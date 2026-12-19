@@ -25,10 +25,24 @@ func _expect(condition: bool, label: String) -> void:
 
 
 func _run() -> void:
-	for autoload_name in ["RemoteSync", "HttpApi"]:
-		var live := get_node_or_null("/root/" + autoload_name)
-		if live != null:
-			live.free()
+	# Preserve process-wide autoload lifetimes while the story fixture runs.
+	# Tests use a blank API base and disabled sync instead of freeing nodes that
+	# gameplay scenes still query during _ready.
+	var http_api := get_node_or_null("/root/HttpApi")
+	if http_api != null:
+		http_api.set("base_url", "")
+		http_api.set("local_qa_only", false)
+		http_api.set("android_qa_mode", true)
+		http_api.process_mode = Node.PROCESS_MODE_DISABLED
+	var remote_sync := get_node_or_null("/root/RemoteSync")
+	if remote_sync != null:
+		remote_sync.process_mode = Node.PROCESS_MODE_DISABLED
+	get_tree().node_added.connect(func(node: Node) -> void:
+		if node is HTTPRequest:
+			node.free()
+			push_error("Story fixture rejected a live HTTPRequest node")
+			get_tree().quit(2)
+	)
 
 	var state: Node = load("res://tools/preservation_regression_state.gd").new()
 	state.fixture_path = "user://saves/story_continuation_%d.json" % Time.get_ticks_usec()
@@ -102,6 +116,11 @@ func _run() -> void:
 	await _verify_interrupted_thanks_releases_control()
 	await _verify_old_lady_road_approach()
 	_verify_pinehill_lamp_depth()
+	var notification_manager := get_node_or_null("/root/QuestNotificationManager")
+	if notification_manager != null and notification_manager.has_method("_on_progression_session_reset"):
+		notification_manager.call("_on_progression_session_reset", "story_dialogue_test_cleanup")
+	await get_tree().create_timer(3.3).timeout
+	await get_tree().process_frame
 
 	var failed := _checks.filter(func(row: Dictionary) -> bool: return not bool(row.get("passed", false))).size()
 	var evidence := {"passed": _checks.size() - failed, "failed": failed, "checks": _checks, "live_network_calls": 0}
@@ -135,9 +154,9 @@ func _verify_cutscene_dialogue_input() -> void:
 	_expect(compact_panel, "Progression dialogue uses a compact readable panel instead of covering most gameplay")
 	var closed := [0]
 	overlay.dialogue_closed.connect(func() -> void: closed[0] += 1)
-	overlay.show_lines(OLD_LADY.WIZARD_THANKS_LINES)
+	Callable(overlay, "show_lines").call_deferred(OLD_LADY.WIZARD_THANKS_LINES)
 	await get_tree().process_frame
-	_expect(not controls.get_node("Root/ActionMargin/ActionPanel/ActionButton").is_visible_in_tree(), "CUTSCENE hides normal mobile ACT during the automatic Old Lady dialogue")
+	_expect(not controls.get_node("Root/ActionMargin/ActionButton").is_visible_in_tree(), "CUTSCENE hides normal mobile ACT during the automatic Old Lady dialogue")
 	_expect(label.text == OLD_LADY.WIZARD_THANKS_LINES[0], "Automatic thank-you begins with the first approved line")
 	_tap_dialogue_panel(panel)
 	await get_tree().process_frame
@@ -149,7 +168,7 @@ func _verify_cutscene_dialogue_input() -> void:
 	await get_tree().process_frame
 	var keyboard_overlay := load("res://ui/progression_dialogue_overlay.tscn").instantiate() as CanvasLayer
 	add_child(keyboard_overlay)
-	keyboard_overlay.show_lines(OLD_LADY.WIZARD_THANKS_LINES)
+	Callable(keyboard_overlay, "show_lines").call_deferred(OLD_LADY.WIZARD_THANKS_LINES)
 	await get_tree().process_frame
 	Input.action_press("interact")
 	await get_tree().process_frame
@@ -164,7 +183,7 @@ func _verify_cutscene_dialogue_input() -> void:
 	await get_tree().process_frame
 	var controller_overlay := load("res://ui/progression_dialogue_overlay.tscn").instantiate() as CanvasLayer
 	add_child(controller_overlay)
-	controller_overlay.show_lines(OLD_LADY.WIZARD_THANKS_LINES)
+	Callable(controller_overlay, "show_lines").call_deferred(OLD_LADY.WIZARD_THANKS_LINES)
 	await get_tree().process_frame
 	Input.action_press("ui_accept")
 	await get_tree().process_frame
@@ -203,7 +222,7 @@ func _verify_interrupted_thanks_releases_control() -> void:
 	actor.add_child(component)
 	component.set("_active", true)
 	GameState.push_mode(GameState.GameMode.CUTSCENE)
-	component.call("_show_wizard_thanks_dialogue")
+	component.call_deferred("_show_wizard_thanks_dialogue")
 	await get_tree().process_frame
 	var overlay := get_node_or_null("ProgressionDialogueOverlay") as CanvasLayer
 	_expect(overlay != null, "The post-Wizard event creates its progression dialogue overlay")
@@ -291,6 +310,14 @@ func _verify_old_lady_road_approach() -> void:
 	_expect(visited_authored_road_waypoint, "Old Lady begins the thank-you approach from the authored Pinehill road waypoint")
 	_expect(played_walk_animation, "Old Lady plays an authored cardinal walk animation while approaching")
 	_expect(actor.position.distance_to(player.position) <= OLD_LADY.WIZARD_THANKS_STOP_DISTANCE + 4.0, "Old Lady stops at a natural conversation distance from the frozen player")
+	# The authored route starts the dialogue on the test scene root. Close that
+	# fixture overlay before freeing the temporary world so its async dialogue
+	# continuation can resume and release its function state normally.
+	var pending_overlay := get_node_or_null("ProgressionDialogueOverlay") as CanvasLayer
+	if pending_overlay != null:
+		pending_overlay.queue_free()
+		await get_tree().process_frame
+		await get_tree().process_frame
 	world.queue_free()
 	await get_tree().process_frame
 	GameState.wizard_defeated = bool(original.wizard_defeated)

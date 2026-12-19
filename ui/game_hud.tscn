@@ -188,7 +188,7 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.858824, 0.878431, 0.956863, 1)
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 10
-text = "You ran out of lives."
+text = "Do you want to try again?"
 horizontal_alignment = 1
 
 [node name="ContentSpacer" type="Control" parent="GameOverOverlay/PanelContainer/VBoxContainer" unique_id=915372801]
@@ -198,8 +198,13 @@ size_flags_vertical = 3
 layout_mode = 2
 mouse_filter = 2
 
-[node name="ReturnButton" type="Button" parent="GameOverOverlay/PanelContainer/VBoxContainer" unique_id=83690635]
-custom_minimum_size = Vector2(280, 48)
+[node name="ButtonsRow" type="HBoxContainer" parent="GameOverOverlay/PanelContainer/VBoxContainer"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="YesButton" type="Button" parent="GameOverOverlay/PanelContainer/VBoxContainer/ButtonsRow"]
+custom_minimum_size = Vector2(126, 48)
 size_flags_horizontal = 4
 layout_mode = 2
 theme_override_colors/font_color = Color(0.94902, 0.823529, 0.443137, 1)
@@ -208,5 +213,18 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 12
-text = "RETURN TO MAIN MENU"
+text = "YES"
+alignment = 1
+
+[node name="NoButton" type="Button" parent="GameOverOverlay/PanelContainer/VBoxContainer/ButtonsRow"]
+custom_minimum_size = Vector2(126, 48)
+size_flags_horizontal = 4
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94902, 0.823529, 0.443137, 1)
+theme_override_colors/font_pressed_color = Color(1, 0.941176, 0.733333, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 12
+text = "NO"
 alignment = 1

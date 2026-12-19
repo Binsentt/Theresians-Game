@@ -6,11 +6,11 @@ const TEACHER := "res://interiors/teacher_house.tscn"
 const CITY := "res://scenes/city_of_knowledge.tscn"
 const PROFILE := {"student_id": "12345678", "parent_id": "123456", "player_name": "Local preservation fixture", "grade_level": "Grade 1"}
 const BUTTONS := {
-	"up": "Root/MovementMargin/MovementPanel/MovementBox/TopRow/UpButton",
-	"down": "Root/MovementMargin/MovementPanel/MovementBox/BottomRow/DownButton",
-	"left": "Root/MovementMargin/MovementPanel/MovementBox/MiddleRow/LeftButton",
-	"right": "Root/MovementMargin/MovementPanel/MovementBox/MiddleRow/RightButton",
-	"interact": "Root/ActionMargin/ActionPanel/ActionButton"
+	"up": "Root/MovementMargin/MovementBox/TopRow/UpButton",
+	"down": "Root/MovementMargin/MovementBox/BottomRow/DownButton",
+	"left": "Root/MovementMargin/MovementBox/MiddleRow/LeftButton",
+	"right": "Root/MovementMargin/MovementBox/MiddleRow/RightButton",
+	"interact": "Root/ActionMargin/ActionButton"
 }
 var state
 var inputs
