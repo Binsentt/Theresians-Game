@@ -2,7 +2,7 @@ extends "res://tools/normal_dialogue_size_test.gd"
 ## Reuses the approved UI checks without overwriting earlier evidence.
 
 const PINEHILL := "res://scenes/2nd Village/Pinehill Village.tscn"
-var _evidence_prefix := "res://docs/qa/2026-09-07-final-ui"
+var _evidence_prefix := "user://qa_test_artifacts/final-ui"
 
 func _ready() -> void:
 	# Preserve the production autoload contract while hard-disabling transport.
@@ -54,8 +54,9 @@ func _run() -> void:
 	await _world_named_greeting(PINEHILL, "male-npc/Visual", "Talia")
 	await _world_dialogue("Bandit")
 	var bandit_scene := get_tree().current_scene
-	var bandit_nameplate := bandit_scene.get_node_or_null("CanvasLayer/DialogueNameplate") as Label if bandit_scene != null else null
-	_expect(bandit_nameplate != null and bandit_nameplate.visible and bandit_nameplate.text == "Bandit",
+	var bandit_nameplate := bandit_scene.get_node_or_null("CanvasLayer/DialogueNameplate") as PanelContainer if bandit_scene != null else null
+	var bandit_speaker_label := bandit_nameplate.get_node_or_null("SpeakerNameLabel") as Label if bandit_nameplate != null else null
+	_expect(bandit_nameplate != null and bandit_nameplate.visible and bandit_speaker_label != null and bandit_speaker_label.text == "Bandit",
 		"First Bandit encounter uses its role name in the upper-left dialogue nameplate")
 	if bandit_nameplate != null and bandit_nameplate.visible:
 		await _capture_ui("npc-bandit-named")
@@ -111,11 +112,16 @@ func _world_named_greeting(scene_path: String, speaker_path: String, expected_na
 	await _frames(6)
 	var overlay := scene.get_node_or_null("ProgressionDialogueOverlay") as CanvasLayer
 	var dialogue_panel := overlay.get_node_or_null("DialoguePanel") as Control if overlay != null else null
-	var speaker_label := overlay.get_node_or_null("DialoguePanel/DialogueContent/SpeakerNameLabel") as Label if overlay != null else null
-	var dialogue_label := overlay.get_node_or_null("DialoguePanel/DialogueContent/DialogueLabel") as Label if overlay != null else null
+	var speaker_label := overlay.get_node_or_null("DialoguePanel/DialogueNameplate/SpeakerNameLabel") as Label if overlay != null else null
+	var dialogue_label := overlay.get_node_or_null("DialoguePanel/DialogueLabel") as Label if overlay != null else null
+	var expected_pages := DIALOGUE_PAGINATOR.paginate_lines(
+		[greeting], dialogue_label.get_theme_font("font"), dialogue_label.get_theme_font_size("font_size"),
+		dialogue_panel.size.x - 56.0, 2, expected_name
+	) if dialogue_label != null and dialogue_panel != null else []
 	_expect(overlay != null and dialogue_panel != null and dialogue_panel.visible, scene_path + " opens the existing fantasy dialogue panel")
 	_expect(speaker_label != null and speaker_label.visible and speaker_label.text == expected_name, scene_path + " displays the NPC name in the upper-left nameplate")
-	_expect(dialogue_label != null and dialogue_label.text == greeting, scene_path + " preserves the existing greeting text")
+	_expect(dialogue_label != null and not expected_pages.is_empty() and dialogue_label.text == expected_pages[0],
+		scene_path + " preserves its first bounded greeting page without duplicating the speaker name")
 	if dialogue_panel != null and speaker_label != null:
 		await _capture_ui("npc-" + ("city" if scene_path == CITY else "pinehill") + "-named")
 		var panel_rect := dialogue_panel.get_global_rect()
@@ -148,7 +154,7 @@ func _role_dialogue_preview(speaker_name: String, lines: Array, screenshot_name:
 	overlay.call("show_lines", lines, speaker_name)
 	await _frames(4)
 	var dialogue_panel := overlay.get_node("DialoguePanel") as Control
-	var speaker_label := overlay.get_node("DialoguePanel/DialogueContent/SpeakerNameLabel") as Label
+	var speaker_label := overlay.get_node("DialoguePanel/DialogueNameplate/SpeakerNameLabel") as Label
 	_expect(dialogue_panel.visible and speaker_label.visible and speaker_label.text == speaker_name,
 		speaker_name + " uses its existing role-based upper-left nameplate")
 	await _capture_ui("npc-" + screenshot_name + "-named")

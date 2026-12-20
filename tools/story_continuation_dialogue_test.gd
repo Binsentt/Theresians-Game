@@ -147,20 +147,22 @@ func _verify_cutscene_dialogue_input() -> void:
 	var overlay := load("res://ui/progression_dialogue_overlay.tscn").instantiate() as CanvasLayer
 	add_child(overlay)
 	var panel := overlay.get_node("DialoguePanel") as Control
-	var label := overlay.get_node("DialoguePanel/DialogueContent/DialogueLabel") as Label
+	var label := overlay.get_node("DialoguePanel/DialogueLabel") as Label
+	var speaker_label := overlay.get_node("DialoguePanel/DialogueNameplate/SpeakerNameLabel") as Label
 	var viewport_size := panel.get_viewport_rect().size if panel != null else Vector2.ZERO
 	var panel_size := panel.get_global_rect().size if panel != null else Vector2.ZERO
-	var compact_panel := panel != null and panel_size.x <= viewport_size.x * 0.72 and panel_size.y <= viewport_size.y * 0.25
+	var compact_panel := panel != null and panel_size.x <= viewport_size.x * 0.75 and absf(panel_size.y / viewport_size.y - 0.20) <= 0.02
 	_expect(compact_panel, "Progression dialogue uses a compact readable panel instead of covering most gameplay")
 	var closed := [0]
 	overlay.dialogue_closed.connect(func() -> void: closed[0] += 1)
-	Callable(overlay, "show_lines").call_deferred(OLD_LADY.WIZARD_THANKS_LINES)
+	Callable(overlay, "show_lines").call_deferred(OLD_LADY.WIZARD_THANKS_LINES, "Old Lady")
 	await get_tree().process_frame
 	_expect(not controls.get_node("Root/ActionMargin/ActionButton").is_visible_in_tree(), "CUTSCENE hides normal mobile ACT during the automatic Old Lady dialogue")
-	_expect(label.text == OLD_LADY.WIZARD_THANKS_LINES[0], "Automatic thank-you begins with the first approved line")
+	_expect(speaker_label.visible and speaker_label.text == "Old Lady", "Automatic thank-you uses the Old Lady nameplate")
+	_expect(label.text == "Thank you for defeating the Wizard.", "Automatic thank-you begins with the first approved message")
 	_tap_dialogue_panel(panel)
 	await get_tree().process_frame
-	_expect(label.text == OLD_LADY.WIZARD_THANKS_LINES[1] and closed[0] == 0, "One mobile panel tap advances exactly one thank-you line without ACT")
+	_expect(label.text == "Good luck on the rest of your journey." and closed[0] == 0, "One mobile panel tap advances exactly one thank-you message without ACT")
 	_tap_dialogue_panel(panel)
 	await get_tree().process_frame
 	_expect(not panel.visible and closed[0] == 1, "A second mobile panel tap closes the automatic dialogue once")
@@ -168,11 +170,11 @@ func _verify_cutscene_dialogue_input() -> void:
 	await get_tree().process_frame
 	var keyboard_overlay := load("res://ui/progression_dialogue_overlay.tscn").instantiate() as CanvasLayer
 	add_child(keyboard_overlay)
-	Callable(keyboard_overlay, "show_lines").call_deferred(OLD_LADY.WIZARD_THANKS_LINES)
+	Callable(keyboard_overlay, "show_lines").call_deferred(OLD_LADY.WIZARD_THANKS_LINES, "Old Lady")
 	await get_tree().process_frame
 	Input.action_press("interact")
 	await get_tree().process_frame
-	_expect(keyboard_overlay.get_node("DialoguePanel/DialogueContent/DialogueLabel").text == OLD_LADY.WIZARD_THANKS_LINES[1], "Keyboard interact advances the automatic dialogue")
+	_expect(keyboard_overlay.get_node("DialoguePanel/DialogueLabel").text == "Good luck on the rest of your journey.", "Keyboard interact advances the automatic dialogue without repeating the speaker prefix")
 	Input.action_release("interact")
 	await get_tree().process_frame
 	Input.action_press("interact")
@@ -183,11 +185,11 @@ func _verify_cutscene_dialogue_input() -> void:
 	await get_tree().process_frame
 	var controller_overlay := load("res://ui/progression_dialogue_overlay.tscn").instantiate() as CanvasLayer
 	add_child(controller_overlay)
-	Callable(controller_overlay, "show_lines").call_deferred(OLD_LADY.WIZARD_THANKS_LINES)
+	Callable(controller_overlay, "show_lines").call_deferred(OLD_LADY.WIZARD_THANKS_LINES, "Old Lady")
 	await get_tree().process_frame
 	Input.action_press("ui_accept")
 	await get_tree().process_frame
-	_expect(controller_overlay.get_node("DialoguePanel/DialogueContent/DialogueLabel").text == OLD_LADY.WIZARD_THANKS_LINES[1], "Controller accept advances the automatic dialogue")
+	_expect(controller_overlay.get_node("DialoguePanel/DialogueLabel").text == "Good luck on the rest of your journey.", "Controller accept advances the automatic dialogue without repeating the speaker prefix")
 	Input.action_release("ui_accept")
 	await get_tree().process_frame
 	Input.action_press("ui_accept")

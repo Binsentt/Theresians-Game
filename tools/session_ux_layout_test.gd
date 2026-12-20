@@ -40,7 +40,10 @@ func _run() -> void:
 	for dimensions in VIEWPORTS:
 		get_window().size = dimensions
 		await get_tree().process_frame
-		await RenderingServer.frame_post_draw
+		if DisplayServer.get_name() == "headless":
+			await get_tree().process_frame
+		else:
+			await RenderingServer.frame_post_draw
 		var viewport := get_viewport().get_visible_rect().size
 
 		GameState.set_mode(GameState.GameMode.EXPLORATION)
@@ -69,7 +72,7 @@ func _run() -> void:
 
 		var dialogue_panel := dialogue.get_node("DialoguePanel") as Control
 		var dialogue_rect := dialogue_panel.get_global_rect()
-		_expect(dialogue_rect.size.x >= minf(800.0, viewport.x - 300.0), "Shared dialogue is widened responsively at %s" % dimensions)
+		_expect(absf(dialogue_rect.size.x / maxf(viewport.x, 1.0) - 0.67) <= 0.002, "Shared dialogue preserves its compact width and ACT clearance at %s" % dimensions)
 		var dialogue_height_ratio := dialogue_rect.size.y / maxf(viewport.y, 1.0)
 		var dialogue_bottom_margin_ratio := (viewport.y - dialogue_rect.end.y) / maxf(viewport.y, 1.0)
 		print("SESSION_DIALOGUE_LAYOUT viewport=%s rect=%s height_ratio=%.4f bottom_margin_ratio=%.4f" % [str(dimensions), str(dialogue_rect), dialogue_height_ratio, dialogue_bottom_margin_ratio])
@@ -80,8 +83,8 @@ func _run() -> void:
 			var screenshot_texture := get_viewport().get_texture()
 			if screenshot_texture != null:
 				_expect(screenshot_texture.get_image().save_png(screenshot_path) == OK, "Actual full viewport dialogue screenshot is saved at %s" % dimensions)
-		_expect(dialogue_height_ratio >= 0.25 and dialogue_height_ratio <= 0.35, "Shared dialogue remains a compact lower-screen RPG panel at %s" % dimensions)
-		_expect(absf(dialogue_panel.anchor_bottom - 0.80) < 0.001 and dialogue_bottom_margin_ratio >= 0.19 and dialogue_bottom_margin_ratio <= 0.21, "Shared dialogue preserves its authored lower-HUD clearance within the aspect-kept canvas at %s (observed %.4f)" % [dimensions, dialogue_bottom_margin_ratio])
+		_expect(absf(dialogue_height_ratio - 0.20) <= 0.02, "Shared dialogue matches the approved fixed 20-percent panel height at %s" % dimensions)
+		_expect(absf(dialogue_panel.anchor_bottom - 0.875) < 0.001 and dialogue_bottom_margin_ratio >= 0.12 and dialogue_bottom_margin_ratio <= 0.14, "Shared dialogue preserves its authored lower-HUD clearance within the aspect-kept canvas at %s (observed %.4f)" % [dimensions, dialogue_bottom_margin_ratio])
 
 		hud.call("_on_time_limit_reached")
 		var daily_panel := hud.get_node("GameOverOverlay/PanelContainer") as Control

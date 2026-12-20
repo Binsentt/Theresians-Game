@@ -35,6 +35,7 @@ const PINEHILL := "res://scenes/2nd Village/Pinehill Village.tscn"
 const SCHOOL := "res://interiors/school.tscn"
 const COMPLETION_SCREEN_PATH := "res://ui/journey_completion_screen.tscn"
 const POST_COMPLETION_TEACHER_LINE := "Teacher: Congratulations, Math Champion. Keep practicing and keep learning."
+const DIALOGUE_PAGINATOR := preload("res://scripts/dialogue_paginator.gd")
 
 
 class QuestionTransport extends "res://scripts/http_api.gd":
@@ -92,7 +93,7 @@ func _run() -> void:
 		print("FINAL_STORY_CONTINUATION_QA BLOCKED: local-only runtime guard not active")
 		get_tree().quit(2)
 		return
-	var test_save_directory := "res://docs/qa/.runtime/final_story_continuation_%d" % Time.get_ticks_usec()
+	var test_save_directory := "user://qa_test_artifacts/final_story_continuation_%d" % Time.get_ticks_usec()
 	var absolute_test_save_directory := ProjectSettings.globalize_path(test_save_directory)
 	if DirAccess.make_dir_recursive_absolute(absolute_test_save_directory) != OK or not DirAccess.dir_exists_absolute(absolute_test_save_directory):
 		_expect(false, "Final story test creates a unique isolated QA save directory")
@@ -128,7 +129,7 @@ func _run() -> void:
 	_expect(cleanup_pass, "Unique synthetic final-story save directory is fully cleaned")
 	failed = _checks.filter(func(row: Dictionary) -> bool: return not bool(row.get("passed", false))).size()
 	var evidence := {"passed": _checks.size() - failed, "failed": failed, "checks": _checks, "synthetic_save_directory_cleaned": cleanup_pass, "live_network_calls": 0, "production_save_writes": 0}
-	var result_path := "res://docs/qa/final_story_continuation_%d.json" % Time.get_ticks_usec()
+	var result_path := "user://qa_test_artifacts/final_story_continuation_%d.json" % Time.get_ticks_usec()
 	var absolute_result_path := ProjectSettings.globalize_path(result_path)
 	var report := FileAccess.open(absolute_result_path, FileAccess.WRITE)
 	if report != null:
@@ -352,10 +353,12 @@ func _test_deliberate_dialogue(lines: Array[String], label: String) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(bool(quest_ui.call("is_dialogue_active")), label + " opens in the existing dialogue panel")
-	for index in lines.size():
-		_expect(int(quest_ui.call("get_dialogue_line_index")) == index and dialogue_label.text == lines[index], label + " presents line " + str(index + 1))
+	var pages: Array = quest_ui.get("_dialogue_lines")
+	_expect(DIALOGUE_PAGINATOR.normalize_pages(pages) == " ".join(lines), label + " paginates without losing or reordering authored wording")
+	for index in pages.size():
+		_expect(int(quest_ui.call("get_dialogue_line_index")) == index and dialogue_label.text == pages[index], label + " presents readable page " + str(index + 1))
 		await get_tree().process_frame
-		_expect(int(quest_ui.call("get_dialogue_line_index")) == index, label + " does not auto-skip line " + str(index + 1))
+		_expect(int(quest_ui.call("get_dialogue_line_index")) == index, label + " does not auto-skip page " + str(index + 1))
 		quest_ui.call("_advance_dialogue_once")
 		await get_tree().process_frame
 	_expect(not bool(quest_ui.call("is_dialogue_active")) and not dialogue_panel.visible, label + " closes only after the last deliberate advance")
@@ -730,13 +733,28 @@ func _finish_synthetic_battle(battle: Node, should_win: bool, label: String) -> 
 
 
 func _advance_dialogue_lines(world: Node, quest_ui: Node, expected: Array[String], label: String) -> void:
-	for index in expected.size():
+	var expected_speaker := String(expected[0]).get_slice(":", 0) if not expected.is_empty() and String(expected[0]).contains(":") else ""
+	var ready_deadline := Time.get_ticks_msec() + 4000
+	while (not bool(quest_ui.call("is_dialogue_active")) \
+			or (quest_ui.get("_dialogue_lines") as Array).is_empty() \
+			or (not expected_speaker.is_empty() and String((quest_ui.get("_dialogue_lines") as Array)[0]).begins_with(expected_speaker + ":"))) \
+			and Time.get_ticks_msec() < ready_deadline:
+		await get_tree().process_frame
+	var expected_body_lines: Array[String] = []
+	for line in expected:
+		expected_body_lines.append(DIALOGUE_PAGINATOR.strip_speaker_prefix(line, expected_speaker))
+	var pages: Array = quest_ui.get("_dialogue_lines")
+	_expect(DIALOGUE_PAGINATOR.normalize_pages(pages) == " ".join(expected_body_lines), label + ": fixed-panel pagination preserves every authored story word")
+	var speaker_label := world.get_node_or_null("CanvasLayer/DialogueNameplate/SpeakerNameLabel") as Label
+	if not expected_speaker.is_empty():
+		_expect(speaker_label != null and speaker_label.visible and speaker_label.text == expected_speaker, label + ": the speaker is shown in the separate nameplate")
+	for index in pages.size():
 		var deadline := Time.get_ticks_msec() + 4000
 		while (not bool(quest_ui.call("is_dialogue_active")) or int(quest_ui.call("get_dialogue_line_index")) != index) and Time.get_ticks_msec() < deadline:
 			await get_tree().process_frame
-		_expect(bool(quest_ui.call("is_dialogue_active")) and int(quest_ui.call("get_dialogue_line_index")) == index, label + ": deliberate line " + str(index + 1) + " is presented")
+		_expect(bool(quest_ui.call("is_dialogue_active")) and int(quest_ui.call("get_dialogue_line_index")) == index, label + ": deliberate page " + str(index + 1) + " is presented")
 		var label_node := world.get_node("CanvasLayer/DialoguePanel/DialogueLabel") as Label
-		_expect(label_node.text == expected[index], label + ": text matches line " + str(index + 1))
+		_expect(label_node.text == pages[index], label + ": visible text matches page " + str(index + 1))
 		quest_ui.call("_advance_dialogue_once")
 		await get_tree().process_frame
 	var close_deadline := Time.get_ticks_msec() + 4000

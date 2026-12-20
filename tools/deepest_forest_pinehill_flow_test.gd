@@ -71,7 +71,8 @@ func _run() -> void:
 		report_file.close()
 	print("CITY_PINEHILL_FLOW_TEST " + JSON.stringify({"passed": report.passed, "failed": report.failed, "visible_city_bandits": visible_city_bandit_count, "visible_pinehill_guards": visible_pinehill_guard_count, "live_network_calls": 0, "qa_report": "user://qa_test_artifacts/deepest_forest_pinehill_%s.json" % qa_run_id}))
 	_cleanup_qa_directory()
-	await get_tree().create_timer(45.0).timeout
+	if DisplayServer.get_name() != "headless":
+		await get_tree().create_timer(45.0).timeout
 	get_tree().quit(1 if failed else 0)
 
 
@@ -161,14 +162,17 @@ func _run_live_city_pinehill_flow() -> void:
 			_expect(String(route.get("encounter_id", "")) == String(forest_ids[index]), "City Bandit %d keeps its canonical progression ID" % (index + 1))
 			_expect(String(route.get("difficulty", "")) == "Normal", "City Bandit %d uses the existing Normal battle route" % (index + 1))
 	_expect(visible_city_bandit_count == 5, "All five authored Bandits are visible on the first City visit after the Teacher quest")
-	await RenderingServer.frame_post_draw
-	var city_image := get_viewport().get_texture().get_image()
-	var city_capture_path := "user://qa_test_artifacts/city_after_school_exit_%s.png" % qa_run_id
-	var city_capture_absolute := ProjectSettings.globalize_path(city_capture_path)
-	DirAccess.make_dir_recursive_absolute(city_capture_absolute.get_base_dir())
-	if city_image != null and not city_image.is_empty():
-		city_image.save_png(city_capture_absolute)
-	print("CITY_AFTER_SCHOOL_EXIT_CAPTURE %s player=%s" % [city_capture_path, str(player.global_position) if player != null else "missing"])
+	if DisplayServer.get_name() == "headless":
+		print("CITY_AFTER_SCHOOL_EXIT_CAPTURE_SKIPPED=headless")
+	else:
+		await RenderingServer.frame_post_draw
+		var city_image := get_viewport().get_texture().get_image()
+		var city_capture_path := "user://qa_test_artifacts/city_after_school_exit_%s.png" % qa_run_id
+		var city_capture_absolute := ProjectSettings.globalize_path(city_capture_path)
+		DirAccess.make_dir_recursive_absolute(city_capture_absolute.get_base_dir())
+		if city_image != null and not city_image.is_empty():
+			city_image.save_png(city_capture_absolute)
+		print("CITY_AFTER_SCHOOL_EXIT_CAPTURE %s player=%s" % [city_capture_path, str(player.global_position) if player != null else "missing"])
 	player = _get_live_player()
 	var pinehill_gate := city.get_node_or_null("City-of-knowlwedge-to-PineHill") as Door if city != null else null
 	_expect(pinehill_gate != null, "The canonical City-to-Pinehill gateway is present")
@@ -425,32 +429,48 @@ func _walk_player_into_door(door: Door, player: Node2D) -> bool:
 	var source_scene := get_tree().current_scene
 	var destination_scene_path := door.destination_scene_path
 	var activation_point := _door_activation_point(door)
-	var route := _collision_safe_grid_path(player, activation_point, door)
-	if route.is_empty():
-		print("CITY_FOREST_WALK_DIAGNOSTIC path=unavailable start=%s target=%s" % [str(player.global_position), str(activation_point)])
-		return false
-	var route_bounds := Rect2(route[0], Vector2.ZERO)
-	for destination in route:
-		route_bounds = route_bounds.expand(destination)
-	print("CITY_FOREST_WALK_DIAGNOSTIC route_bounds=%s" % str(route_bounds))
-	print("CITY_FOREST_WALK_DIAGNOSTIC path_cells=%d start=%s target=%s" % [route.size(), str(player.global_position), str(activation_point)])
-	for destination in route:
+	# Recompute a route after a live moving civilian temporarily blocks a
+	# previously clear waypoint. The player still uses CharacterBody2D input and
+	# collision; the test never teleports across an obstacle or relaxes the door
+	# transition assertion.
+	for replan in range(4):
 		if get_tree().current_scene != source_scene or door.is_transitioning:
 			InputManager.clear_mobile_state()
+			await _wait_for_scene(destination_scene_path)
 			return _door_destination_reached(destination_scene_path)
-		if not await _walk_player_to_point(player, destination):
-			print("CITY_FOREST_WALK_DIAGNOSTIC stuck_at=%s waypoint=%s locked=%s" % [str(player.global_position), str(destination), str(InputManager.is_input_locked())])
+		var route := _collision_safe_grid_path(player, activation_point, door)
+		if route.is_empty():
+			print("CITY_FOREST_WALK_DIAGNOSTIC path=unavailable replan=%d start=%s target=%s" % [replan, str(player.global_position), str(activation_point)])
+			await _wait_for_physics_frames(12)
+			continue
+		print("CITY_FOREST_WALK_DIAGNOSTIC path_cells=%d replan=%d start=%s target=%s" % [route.size(), replan, str(player.global_position), str(activation_point)])
+		var blocked_by_live_body := false
+		for destination in route:
+			if get_tree().current_scene != source_scene or door.is_transitioning:
+				InputManager.clear_mobile_state()
+				await _wait_for_scene(destination_scene_path)
+				return _door_destination_reached(destination_scene_path)
+			if not await _walk_player_to_point(player, destination):
+				print("CITY_FOREST_WALK_DIAGNOSTIC replan_after_block at=%s waypoint=%s locked=%s" % [str(player.global_position), str(destination), str(InputManager.is_input_locked())])
+				blocked_by_live_body = true
+				break
+		if blocked_by_live_body:
+			await _wait_for_physics_frames(12)
+			continue
+		if get_tree().current_scene != source_scene or door.is_transitioning:
 			InputManager.clear_mobile_state()
-			return false
-	if get_tree().current_scene != source_scene or door.is_transitioning:
-		InputManager.clear_mobile_state()
-		return _door_destination_reached(destination_scene_path)
-	# The final grid cell can be just outside the Area2D. Walk the remaining
-	# distance through normal CharacterBody2D movement so body_entered owns entry.
-	if not await _walk_player_to_point(player, activation_point, 80):
-		InputManager.clear_mobile_state()
-		return false
+			await _wait_for_scene(destination_scene_path)
+			return _door_destination_reached(destination_scene_path)
+		# Walk through the real door trigger so body_entered owns the transition.
+		if await _walk_player_to_point(player, activation_point, 80):
+			await _wait_for_scene(destination_scene_path)
+			InputManager.clear_mobile_state()
+			return _door_destination_reached(destination_scene_path)
+		print("CITY_FOREST_WALK_DIAGNOSTIC replan_after_door_approach at=%s target=%s" % [str(player.global_position), str(activation_point)])
+		await _wait_for_physics_frames(12)
 	InputManager.clear_mobile_state()
+	if door.is_transitioning or get_tree().current_scene != source_scene:
+		await _wait_for_scene(destination_scene_path)
 	return _door_destination_reached(destination_scene_path)
 
 
@@ -904,22 +924,18 @@ func _check_progression_dialogue_layout() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var panel := overlay.get_node_or_null("DialoguePanel") as Control
-	var prompt := overlay.get_node_or_null("DialoguePanel/DialogueContent/ContinuePrompt") as Label
+	var prompt := overlay.get_node_or_null("DialoguePanel/ContinuePrompt") as Label
 	_expect(panel != null, "Progression dialogue has a panel")
 	if panel != null:
 		var viewport_size := get_viewport().get_visible_rect().size
 		var panel_rect := panel.get_global_rect()
-		var height_ratio := panel_rect.size.y / viewport_size.y if viewport_size.y > 0.0 else 0.0
-		var left_margin_ratio := panel_rect.position.x / viewport_size.x if viewport_size.x > 0.0 else 0.0
-		_expect(height_ratio >= 0.25 and height_ratio <= 0.35, "Progression dialogue occupies 25–35% of live viewport height")
-		var action_rect := Rect2(Vector2(viewport_size.x - 262.0, viewport_size.y - 262.0), Vector2(200.0, 160.0))
-		_expect(left_margin_ratio >= 0.04 and left_margin_ratio <= 0.1 and panel_rect.end.x <= action_rect.position.x - 12.0 and panel_rect.size.x >= 300.0 and not panel_rect.intersects(action_rect), "Progression dialogue keeps a readable left margin and reserves the ACT control area")
-	_expect(prompt != null, "Progression dialogue keeps its ACT/continue prompt inside the panel")
-	if prompt != null:
-		var prompt_rect := prompt.get_global_rect()
-		var panel_rect := panel.get_global_rect() if panel != null else Rect2()
-		_expect(prompt.visible and prompt.text.contains("ACT") and prompt.text.contains("CONTINUE") and prompt.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT, "ACT/continue prompt is visible, readable, and aligned inside the dialogue")
-		_expect(panel_rect.encloses(prompt_rect), "ACT/continue prompt stays fully inside the dialogue panel")
+		_expect(absf(panel_rect.size.y / viewport_size.y - 0.20) <= 0.02, "Progression dialogue stays within the approved compact fixed height")
+		_expect(absf(panel_rect.position.x / viewport_size.x - 0.055) <= 0.01 and absf(panel_rect.end.x / viewport_size.x - 0.725) <= 0.01, "Progression dialogue matches the approved lower-left width and placement")
+		var action_rect := Rect2(Vector2(viewport_size.x * 0.79, viewport_size.y * 0.62), Vector2(viewport_size.x * 0.19, viewport_size.y * 0.31))
+		_expect(panel_rect.end.x <= action_rect.position.x - viewport_size.x * 0.04 and not panel_rect.intersects(action_rect), "fixed dialogue frame leaves a clear gap before the separate ACT interaction")
+		var label := overlay.get_node("DialoguePanel/DialogueLabel") as Label
+		_expect(label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and label.clip_text, "progression dialogue is left aligned and guarded against overflow")
+	_expect(prompt == null, "ACT/TAP instructions are not duplicated inside the dialogue panel")
 	overlay.queue_free()
 	await get_tree().process_frame
 
