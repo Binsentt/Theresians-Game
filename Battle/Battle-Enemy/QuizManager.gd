@@ -334,8 +334,8 @@ func _create_escape_battle_ui() -> void:
 	_escape_confirmation.name = "EscapeConfirmation"
 	_escape_confirmation.title = "Leave Battle?"
 	_escape_confirmation.dialog_text = "Return to the same challenge? You will not receive victory credit or a reward."
-	_escape_confirmation.ok_button_text = "YES / LEAVE"
-	_escape_confirmation.cancel_button_text = "NO / STAY"
+	_escape_confirmation.ok_button_text = "YES"
+	_escape_confirmation.cancel_button_text = "NO"
 	_escape_confirmation.exclusive = true
 	_escape_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
 	_escape_confirmation.min_size = Vector2i(480, 180)
@@ -357,10 +357,15 @@ func _create_escape_battle_ui() -> void:
 		prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for button in [_escape_confirmation.get_ok_button(), _escape_confirmation.get_cancel_button()]:
-		button.custom_minimum_size = Vector2(150.0, 46.0)
 		button.add_theme_font_override("font", load(TIMER_FONT_PATH) as Font)
 		button.add_theme_font_size_override("font_size", 9)
 		button.add_theme_color_override("font_color", Color("#f2d273"))
+		button.add_theme_color_override("font_hover_color", Color("#fff0bd"))
+		button.add_theme_color_override("font_pressed_color", Color("#e1b74d"))
+		button.add_theme_stylebox_override("normal", _make_escape_dialog_button_style(false))
+		button.add_theme_stylebox_override("hover", _make_escape_dialog_button_style(true))
+		button.add_theme_stylebox_override("pressed", _make_escape_dialog_button_style(false, true))
+		button.add_theme_stylebox_override("focus", _make_escape_dialog_focus_style())
 	_escape_confirmation.hide()
 	canvas.add_child(_escape_confirmation)
 
@@ -391,6 +396,37 @@ func _make_escape_dialog_panel() -> StyleBoxFlat:
 	return style
 
 
+func _make_escape_dialog_button_style(hovered: bool, pressed: bool = false) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	if pressed:
+		style.bg_color = Color("#0a1832")
+	elif hovered:
+		style.bg_color = Color("#1c3b68")
+	else:
+		style.bg_color = Color("#102447")
+	style.border_color = Color("#f2d273")
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 58.0
+	style.content_margin_right = 58.0
+	style.content_margin_top = 17.0
+	style.content_margin_bottom = 17.0
+	return style
+
+
+func _make_escape_dialog_focus_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color.TRANSPARENT
+	style.border_color = Color("#f2d273")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(7)
+	style.expand_margin_left = 2.0
+	style.expand_margin_right = 2.0
+	style.expand_margin_top = 2.0
+	style.expand_margin_bottom = 2.0
+	return style
+
+
 func _make_escape_dialog_titlebar() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color("#101e3b")
@@ -414,7 +450,6 @@ func _on_escape_battle_requested() -> void:
 		_question_timer.paused = true
 	disable_buttons()
 	_escape_confirmation.popup_centered()
-
 
 func _on_escape_battle_cancelled() -> void:
 	if _battle_finished_emitted:

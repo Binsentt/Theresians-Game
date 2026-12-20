@@ -95,11 +95,23 @@ func _run() -> void:
 		await get_tree().process_frame
 		var dialog := _battle.get_node_or_null("CanvasLayer/EscapeConfirmation") as ConfirmationDialog
 		_check(dialog != null and dialog.visible, "Run opens a confirmation instead of exiting immediately")
+		if dialog != null:
+			await get_tree().process_frame
+			var yes_rect := dialog.get_ok_button().get_global_rect()
+			var no_rect := dialog.get_cancel_button().get_global_rect()
+			print("ESCAPE_CONFIRM_BUTTON_GEOMETRY yes=%s min=%s combined=%s parent=%s parent_size=%s no=%s min=%s combined=%s parent=%s parent_size=%s" % [yes_rect.size, dialog.get_ok_button().custom_minimum_size, dialog.get_ok_button().get_combined_minimum_size(), dialog.get_ok_button().get_parent().get_class(), dialog.get_ok_button().get_parent().size, no_rect.size, dialog.get_cancel_button().custom_minimum_size, dialog.get_cancel_button().get_combined_minimum_size(), dialog.get_cancel_button().get_parent().get_class(), dialog.get_cancel_button().get_parent().size])
+			_check(yes_rect.size.x >= 130.0 and yes_rect.size.y >= 42.0 and no_rect.size.x >= 130.0 and no_rect.size.y >= 42.0, "YES and NO confirmation buttons meet their compact touch target sizes")
 		_check(timer != null and (timer.paused or timer.is_stopped()), "question timer is paused while the escape confirmation is open")
 		if dialog != null:
 			await _capture_dialog_screenshot(dialog, "leave_battle_confirmation.png")
 			_check(dialog.get_theme_stylebox("titlebar") is StyleBoxFlat and dialog.get_theme_stylebox("titlebar_selected") is StyleBoxFlat, "Leave Battle titlebar uses the compact fantasy theme instead of the engine gray bar")
-			_check(dialog.get_ok_button().text == "YES / LEAVE" and dialog.get_cancel_button().text == "NO / STAY", "Leave Battle actions are explicitly labeled")
+			_check(dialog.get_ok_button().text == "YES" and dialog.get_cancel_button().text == "NO", "Leave Battle actions use the approved concise YES/NO labels")
+			var leave_yes_style := dialog.get_ok_button().get_theme_stylebox("normal") as StyleBoxFlat
+			var leave_no_style := dialog.get_cancel_button().get_theme_stylebox("normal") as StyleBoxFlat
+			_check(leave_yes_style != null and leave_no_style != null and leave_yes_style.border_width_left == 3 and leave_no_style.border_width_left == 3 and leave_yes_style.border_color.is_equal_approx(Color("#f2d273")) and leave_no_style.border_color.is_equal_approx(Color("#f2d273")), "Both confirmation actions use gold-bordered fantasy button styles")
+			var leave_focus_style := dialog.get_ok_button().get_theme_stylebox("focus") as StyleBoxFlat
+			_check(leave_focus_style != null and leave_focus_style.border_color.is_equal_approx(Color("#f2d273")), "Keyboard focus also uses a visible gold outline")
+			_check(dialog.get_ok_button().get_theme_font("font") == load("res://Font/PressStart2P.ttf") and dialog.get_cancel_button().get_theme_font("font") == load("res://Font/PressStart2P.ttf"), "Both confirmation actions retain the original pixel font")
 			_check(dialog.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and dialog.close_requested.is_connected(Callable(_battle, "_on_escape_battle_cancelled")), "Leave Battle prompt is centered and window close follows the safe cancel path")
 			dialog.canceled.emit()
 			await get_tree().process_frame
