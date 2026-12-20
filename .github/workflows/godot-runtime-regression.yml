@@ -303,6 +303,7 @@ jobs:
             "tools/question_provider_startup_context_test.tscn|local-qa"
             "tools/tablet_aspect_fit_contract_test.gd|local-qa"
             "tools/mobile_controls_project_context_test.tscn|local-qa"
+            "tools/cardinal_input_regression_test.tscn|local-qa"
             "tools/battle_timer_ui_test.gd|local-qa"
             "tools/battle_timer_ui_test.gd|local-qa-real-timeout"
             "tools/battle_hud_overlay_test.tscn|local-qa"
