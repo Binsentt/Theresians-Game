@@ -35,6 +35,12 @@ func _run() -> void:
 	if not local_qa_guard:
 		_finish()
 		return
+	var qa_artifact_dir := ProjectSettings.globalize_path("user://qa_test_artifacts")
+	var qa_artifact_dir_ready := DirAccess.make_dir_recursive_absolute(qa_artifact_dir) == OK or DirAccess.dir_exists_absolute(qa_artifact_dir)
+	_expect(qa_artifact_dir_ready, "login contract creates only its isolated QA artifact directory")
+	if not qa_artifact_dir_ready:
+		_finish()
+		return
 	_terms_qa_acceptance_path = "user://qa_test_artifacts/terms_startup_flow_test_new_game_login_%d.json" % Time.get_ticks_usec()
 	var terms_path_selected := _state.has_method("set_terms_app_acceptance_path_for_qa") \
 		and bool(_state.call("set_terms_app_acceptance_path_for_qa", _terms_qa_acceptance_path))
@@ -188,7 +194,7 @@ func _verify_current_eight_digit_pair_and_tutorial() -> void:
 				var movement_controls := mobile_controls.get_node_or_null("Root/MovementMargin") as Control
 				var action_margin := mobile_controls.get_node_or_null("Root/ActionMargin") as Control
 				var action_button := mobile_controls.get_node_or_null("Root/ActionMargin/ActionButton") as BaseButton
-				_expect(not InputManager.is_input_locked() and mobile_controls.visible and movement_controls != null and movement_controls.visible and action_button != null and action_button.visible and not action_button.disabled, "movement and interaction controls restore after tutorial dismissal")
+				_expect(get_tree().root.get_node_or_null("InputManager") != null and not bool(get_tree().root.get_node("InputManager").call("is_input_locked")) and mobile_controls.visible and movement_controls != null and movement_controls.visible and action_button != null and action_button.visible and not action_button.disabled, "movement and interaction controls restore after tutorial dismissal")
 				_expect(movement_controls != null and movement_controls.get_node_or_null("MovementPanel") == null and action_margin != null and action_margin.get_node_or_null("ActionPanel") == null, "owner-approved D-pad and ACT backgrounds remain removed")
 				var controls_screenshot_saved := await _capture_qa_screenshot("tutorial_controls_restored.png")
 				if DisplayServer.get_name() != "headless":

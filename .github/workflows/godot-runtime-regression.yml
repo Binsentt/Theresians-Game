@@ -291,6 +291,7 @@ jobs:
             "tools/per_student_save_isolation_test.tscn|local-qa"
             "tools/save_load_project_context_test.tscn|local-qa"
             "tools/load_game_identity_gate_test.tscn|local-qa"
+            "tools/new_game_login_contract_test.tscn|local-qa"
             "tools/new_game_release_lease_flow_test.gd|local-qa"
             "tools/student_id_compatibility_test.gd|local-qa"
             "tools/quest_activity_event_test.gd|local-qa"
