@@ -162,6 +162,8 @@ func _actual_provider_encounter(gender: String, victory: bool = true) -> void:
 		var notification_layer := notifications.get("_root_layer") as CanvasLayer
 		_expect(hud.layer > notification_layer.layer, "Game Over modal draws above queued quest completion notices")
 		_expect(state.current_lives == 0 and state.current_task_index == state.OAKLEAF_BANDIT_TASK_INDEX, "Defeat keeps zero lives and the current task checkpoint without recording victory")
+		_expect(state.fixture_save_count == saves_before, gender + ": defeat does not save a false task completion")
+		_expect(state.current_task_index == 2 and state.encounter_context.retry_count == 1, gender + ": defeat preserves the first Bandit checkpoint and retry contract")
 		_expect(title.text == "GAME OVER" and description.text == "Do you want to try again?", "Defeat shows the final approved retry prompt")
 		_expect(yes_button.visible and yes_button.text == "YES" and no_button.visible and no_button.text == "NO", "Defeat exposes the approved checkpoint retry and Main Menu actions")
 		await RenderingServer.frame_post_draw
