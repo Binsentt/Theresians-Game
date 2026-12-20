@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://2i73kd2eyoqu"]
 
-[ext_resource type="Texture2D" uid="uid://dlg57pv1c6xmj" path="res://Grass n Dirt/free-fields-tileset-pixel-art-for-tower-defense/2 Objects/3 Pointer/3.png" id="1_nivvr"]
+[ext_resource type="Texture2D" uid="uid://c5nyebdubx4kp" path="res://Grass n Dirt/free-fields-tileset-pixel-art-for-tower-defense/2 Objects/3 Pointer/3.png" id="1_nivvr"]
 [ext_resource type="Script" path="res://scripts/outside_object_prop.gd" id="2_script"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_pointer_up"]

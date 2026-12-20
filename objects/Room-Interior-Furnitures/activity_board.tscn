@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://dt787dlytngo1"]
 
-[ext_resource type="Texture2D" uid="uid://1kkwwl8p0tyr" path="res://living&room/actvity-board.png" id="1_duee2"]
+[ext_resource type="Texture2D" uid="uid://b062dr6vm7f57" path="res://living&room/actvity-board.png" id="1_duee2"]
 
 [node name="Sprite2D" type="Sprite2D" unique_id=2014400253]
 position = Vector2(-3.8146973e-06, -1.9073486e-06)

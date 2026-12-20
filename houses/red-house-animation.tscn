@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://bchvqlyv1f2er"]
 
-[ext_resource type="Texture2D" uid="uid://cn3kqaanygppw" path="res://houses/red h.png" id="1_i7qga"]
+[ext_resource type="Texture2D" uid="uid://cgnhonqabpxc7" path="res://houses/red h.png" id="1_i7qga"]
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_dok7p"]
 atlas = ExtResource("1_i7qga")

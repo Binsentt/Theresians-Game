@@ -1,6 +1,6 @@
 [gd_scene format=4 uid="uid://duc1hnw8q4fu2"]
 
-[ext_resource type="Texture2D" uid="uid://c83fju3bs52tr" path="res://Village/tilesheet_16x16-removebg-preview.png" id="1_ammqw"]
+[ext_resource type="Texture2D" uid="uid://dwjp0ve6kci70" path="res://Village/tilesheet_16x16-removebg-preview.png" id="1_ammqw"]
 [ext_resource type="PackedScene" uid="uid://brnx1ornxhtyb" path="res://objects/Room-Interior-Furnitures/Bed-1.tscn" id="2_7wu2d"]
 [ext_resource type="PackedScene" uid="uid://bj2vfp3vmxfb0" path="res://objects/Room-Interior-Furnitures/bookshell.tscn" id="3_cw8va"]
 [ext_resource type="PackedScene" uid="uid://d2ukdnkj44hyc" path="res://objects/Room-Interior-Furnitures/door-carpet.tscn" id="4_pafvd"]
@@ -23,8 +23,8 @@
 [ext_resource type="Script" uid="uid://cv4g5p3cow42t" path="res://scripts/gameplay_scene.gd" id="22_gameplay"]
 [ext_resource type="Script" uid="uid://c0mmtrnnbgyt0" path="res://interiors/TutorialNPC.gd" id="23_8uxn4"]
 [ext_resource type="Script" uid="uid://dpkl8g3tnlhl7" path="res://scripts/interior_collision_builder.gd" id="23_collisions"]
-[ext_resource type="Texture2D" uid="uid://vhq3bjrwhjvq" path="res://NPC/Teacher male.png" id="24_afkj8"]
-[ext_resource type="Texture2D" uid="uid://c6ge0t84n6sc2" path="res://Images/NPC.jpg" id="25_afkj8"]
+[ext_resource type="Texture2D" uid="uid://d1w8e338ru8f8" path="res://NPC/Teacher male.png" id="24_afkj8"]
+[ext_resource type="Texture2D" uid="uid://bhh4srgpxmn47" path="res://Images/NPC.jpg" id="25_afkj8"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_hwr01"]
 texture = ExtResource("1_ammqw")

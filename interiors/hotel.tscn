@@ -1,7 +1,7 @@
 [gd_scene format=4 uid="uid://ctkivblhve80r"]
 
-[ext_resource type="Texture2D" uid="uid://n8hm7bob2y46" path="res://Village/Tileset_16x16.png" id="1_wp4mx"]
-[ext_resource type="Texture2D" uid="uid://drauhrnoeesaj" path="res://objects/Interiors_free_8x8.png" id="2_578jw"]
+[ext_resource type="Texture2D" uid="uid://dpgdwual2qoom" path="res://Village/Tileset_16x16.png" id="1_wp4mx"]
+[ext_resource type="Texture2D" uid="uid://ly66e8q8kvmq" path="res://objects/Interiors_free_8x8.png" id="2_578jw"]
 [ext_resource type="PackedScene" uid="uid://brnx1ornxhtyb" path="res://objects/Room-Interior-Furnitures/Bed-1.tscn" id="4_b7xbe"]
 [ext_resource type="PackedScene" uid="uid://c6t57wqapqlne" path="res://objects/Room-Interior-Furnitures/bed-3.tscn" id="5_xo1r4"]
 [ext_resource type="PackedScene" uid="uid://gjjd0hjmuxpe" path="res://objects/Room-Interior-Furnitures/designtree.tscn" id="6_y8cbx"]

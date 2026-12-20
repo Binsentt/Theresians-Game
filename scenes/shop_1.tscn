@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://c2otnnwgjupjt"]
 
-[ext_resource type="Texture2D" uid="uid://kuw4xtpryua6" path="res://City Pack/Sprites/Animations/BD001.png" id="1_0piin"]
+[ext_resource type="Texture2D" uid="uid://c4x6nrw4qkic1" path="res://City Pack/Sprites/Animations/BD001.png" id="1_0piin"]
 [ext_resource type="Script" uid="uid://b5okpxc7pdpo" path="res://houses/shop_1.gd" id="2_2aodw"]
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_af214"]
