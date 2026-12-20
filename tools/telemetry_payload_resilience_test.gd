@@ -43,7 +43,7 @@ func _run() -> void:
 	game_state.configure_playtime_allowance({
 		"daily_limit_minutes": {},
 		"remaining_minutes": [],
-		"remaining_seconds": Node.new(),
+		"remaining_seconds": Resource.new(),
 		"can_play": true,
 	}, true)
 	_expect(game_state.playtime_limit_minutes > 0 and game_state.playtime_remaining_seconds >= 0.0, "Malformed playtime numerics fall back without crashing")
@@ -51,41 +51,41 @@ func _run() -> void:
 	var malformed_event := {
 		"previous_index": {},
 		"current_index": [],
-		"type": Node.new(),
-		"key": Node.new(),
-		"activity": {"activity_label": Node.new(), "activity_id": {}}
+		"type": Resource.new(),
+		"key": Resource.new(),
+		"activity": {"activity_label": Resource.new(), "activity_id": {}}
 	}
 	await remote._on_canonical_activity_boundary(malformed_event)
 	_expect(true, "Malformed activity envelope does not abort the gameplay observer")
 
 	var entries: Array = remote._sanitize_game_leaderboard_entries([
 		{"rank": {}, "display_name": "ignored"},
-		{"rank": "2", "display_name": "QA Student", "grade": Node.new()},
+		{"rank": "2", "display_name": "QA Student", "grade": Resource.new()},
 		{"rank": [], "display_name": "ignored"},
 	])
 	_expect(entries.size() == 1 and int(entries[0].get("rank", 0)) == 2, "Leaderboard rank parsing rejects malformed values safely")
 
 	remote.set("local_qa_only", false)
 	var malformed_save := {
-		"parent_id": Node.new(),
+		"parent_id": Resource.new(),
 		"student_id": "17000087",
-		"player_name": Node.new(),
+		"player_name": Resource.new(),
 		"grade_level": "Grade 1",
 		"gender": "male",
-		"current_quest": Node.new(),
+		"current_quest": Resource.new(),
 		"current_task_index": {},
 		"lesson_progress": [],
-		"progress_percentage": Node.new(),
+		"progress_percentage": Resource.new(),
 		"scene_path": "res://scenes/Player House/player_house.tscn",
-		"current_map": Node.new(),
+		"current_map": Resource.new(),
 		"save_timestamp": {},
 		"score": [],
-		"correct_answers": Node.new(),
+		"correct_answers": Resource.new(),
 		"incorrect_answers": {},
 		"total_questions": [],
-		"total_play_time": Node.new(),
+		"total_play_time": Resource.new(),
 		"total_quests_completed": {},
-		"difficulty_level": Node.new(),
+		"difficulty_level": Resource.new(),
 		"learning_cycle_version": [],
 	}
 	await remote._async_send_progress(malformed_save)
@@ -101,14 +101,10 @@ func _run() -> void:
 	_expect(activity_payload.get("student_id", "") == game_state.student_id and activity_payload.get("parent_id", "") == game_state.parent_id, "Immediate gameplay Activity Log payload includes the linked Parent ID required by the API contract")
 	remote.set("_current_playtime_session_id", 12)
 	remote.set("_current_playtime_session_credential", "qa-lease")
-	http_stub.leaderboard_response = {
-		"ok": true,
-		"status": "200",
-		"body": {"entries": [{"rank": {}, "display_name": "bad"}, {"rank": "1", "display_name": "QA"}]},
-	}
+	var request_count_before_leaderboard := http_stub.requests.size()
 	var leaderboard: Dictionary = await remote.request_game_leaderboard()
-	_expect(leaderboard.get("ok", false) and (leaderboard.get("entries", []) as Array).size() == 1, "Malformed leaderboard response remains safe and usable")
-	_expect(http_stub.requests.size() == 2 and http_stub.requests[1].get("method", "") == "GET" and http_stub.requests[1].get("path", "") == "/api/game/leaderboard", "Public leaderboard uses a read-only GET request independently of telemetry POSTs")
+	_expect(not leaderboard.get("ok", false) and (leaderboard.get("entries", []) as Array).is_empty(), "Leaderboard fails closed without server-issued read-only authorization")
+	_expect(http_stub.requests.size() == request_count_before_leaderboard, "Leaderboard access sends no HTTP request until protected authorization is implemented")
 
 	remote.set("local_qa_only", true)
 	http_stub.queue_free()

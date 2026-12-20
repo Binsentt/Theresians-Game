@@ -278,6 +278,8 @@ jobs:
             "tools/http_api_production_config_test.gd|local-qa"
             "tools/http_api_timeout_test.gd|local-qa"
             "tools/qa_local_runtime_contract_test.tscn|local-qa"
+            "tools/game_leaderboard_contract_test.tscn|local-qa"
+            "tools/telemetry_payload_resilience_test.tscn|local-qa"
             "tools/remote_sync_pending_queue_test.tscn|local-qa"
             "tools/remote_sync_reconnect_flush_test.tscn|local-qa"
             "tools/progress_commit_boundary_test.tscn|local-qa"
