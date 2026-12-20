@@ -38,8 +38,10 @@ func _run() -> void:
 	_check(not dialog.visible, "Quit confirmation starts hidden")
 	_check(dialog.title == "Quit Game?" and dialog.dialog_text == "Are you sure you want to quit?", "Quit prompt states the action clearly")
 	_check(dialog.get_ok_button().text == "QUIT" and dialog.get_cancel_button().text == "CANCEL", "Quit confirmation has explicit action and cancellation labels")
+	_check(dialog.get_theme_stylebox("titlebar") is StyleBoxFlat and dialog.get_theme_stylebox("titlebar_selected") is StyleBoxFlat, "Quit confirmation uses the game-themed titlebar")
 	_check(dialog.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, "Quit prompt is centered")
 	_check(dialog.canceled.is_connected(Callable(quit_button, "_on_quit_confirmation_cancelled")), "Cancel uses the non-destructive close handler")
+	_check(dialog.close_requested.is_connected(Callable(quit_button, "_on_quit_confirmation_cancelled")), "Window close uses the non-destructive cancel handler")
 
 	quit_button.pressed.emit()
 	await process_frame

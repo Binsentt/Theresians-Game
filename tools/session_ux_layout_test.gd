@@ -32,6 +32,10 @@ func _run() -> void:
 	var dialogue: Node = load("res://ui/progression_dialogue_overlay.tscn").instantiate()
 	add_child(dialogue)
 	await get_tree().process_frame
+	# Keep the actual dialogue panel visible during every responsive capture. Its
+	# authored 0.80 bottom anchor reserves the lower 20% for the mobile HUD.
+	dialogue.call("show_lines", ["QA dialogue remains readable above the touch controls."], "QA Guide")
+	await get_tree().process_frame
 
 	for dimensions in VIEWPORTS:
 		get_window().size = dimensions
@@ -68,8 +72,16 @@ func _run() -> void:
 		_expect(dialogue_rect.size.x >= minf(800.0, viewport.x - 300.0), "Shared dialogue is widened responsively at %s" % dimensions)
 		var dialogue_height_ratio := dialogue_rect.size.y / maxf(viewport.y, 1.0)
 		var dialogue_bottom_margin_ratio := (viewport.y - dialogue_rect.end.y) / maxf(viewport.y, 1.0)
+		print("SESSION_DIALOGUE_LAYOUT viewport=%s rect=%s height_ratio=%.4f bottom_margin_ratio=%.4f" % [str(dimensions), str(dialogue_rect), dialogue_height_ratio, dialogue_bottom_margin_ratio])
+		if OS.get_environment("DIALOG_QA_CAPTURE") == "1" and DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			var screenshot_path := "user://qa_test_artifacts/session_dialogue_%dx%d.png" % [dimensions.x, dimensions.y]
+			DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(screenshot_path).get_base_dir())
+			var screenshot_texture := get_viewport().get_texture()
+			if screenshot_texture != null:
+				_expect(screenshot_texture.get_image().save_png(screenshot_path) == OK, "Actual full viewport dialogue screenshot is saved at %s" % dimensions)
 		_expect(dialogue_height_ratio >= 0.25 and dialogue_height_ratio <= 0.35, "Shared dialogue remains a compact lower-screen RPG panel at %s" % dimensions)
-		_expect(dialogue_bottom_margin_ratio >= 0.04 and dialogue_bottom_margin_ratio <= 0.06, "Shared dialogue keeps responsive bottom breathing room at %s" % dimensions)
+		_expect(absf(dialogue_panel.anchor_bottom - 0.80) < 0.001 and dialogue_bottom_margin_ratio >= 0.19 and dialogue_bottom_margin_ratio <= 0.21, "Shared dialogue preserves its authored lower-HUD clearance within the aspect-kept canvas at %s (observed %.4f)" % [dimensions, dialogue_bottom_margin_ratio])
 
 		hud.call("_on_time_limit_reached")
 		var daily_panel := hud.get_node("GameOverOverlay/PanelContainer") as Control
@@ -88,6 +100,11 @@ func _run() -> void:
 		_expect(exit_dialog.dialog_text.contains("progress will be saved"), "Return confirmation explains save behavior at %s" % dimensions)
 		_expect(exit_dialog.get_ok_button().text == "YES / RETURN" and exit_dialog.get_cancel_button().text == "NO / CANCEL", "Return confirmation exposes both actions at %s" % dimensions)
 		_expect(exit_dialog.get_theme_stylebox("panel") is StyleBoxFlat, "Return confirmation uses the game-styled panel at %s" % dimensions)
+		_expect(exit_dialog.get_theme_stylebox("titlebar") is StyleBoxFlat and exit_dialog.get_theme_stylebox("titlebar_selected") is StyleBoxFlat, "Return confirmation replaces the default titlebar at %s" % dimensions)
+		_expect(exit_dialog.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and exit_dialog.close_requested.is_connected(Callable(settings, "_on_exit_canceled")), "Return confirmation centers its prompt and safely handles window close at %s" % dimensions)
+		var save_dialog := settings.get_node("SaveConfirmationDialog") as ConfirmationDialog
+		_expect(save_dialog.get_theme_stylebox("titlebar") is StyleBoxFlat and save_dialog.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, "Save confirmation uses the fantasy titlebar and centered prompt at %s" % dimensions)
+		_expect(save_dialog.close_requested.is_connected(Callable(settings, "_on_save_canceled")), "closing Save confirmation follows the cancel path at %s" % dimensions)
 		settings.get_node("SettingsPopup").visible = true
 		InputManager.lock_input("settings_pause")
 		get_tree().paused = true

@@ -97,6 +97,10 @@ func _run() -> void:
 		_check(dialog != null and dialog.visible, "Run opens a confirmation instead of exiting immediately")
 		_check(timer != null and (timer.paused or timer.is_stopped()), "question timer is paused while the escape confirmation is open")
 		if dialog != null:
+			await _capture_dialog_screenshot(dialog, "leave_battle_confirmation.png")
+			_check(dialog.get_theme_stylebox("titlebar") is StyleBoxFlat and dialog.get_theme_stylebox("titlebar_selected") is StyleBoxFlat, "Leave Battle titlebar uses the compact fantasy theme instead of the engine gray bar")
+			_check(dialog.get_ok_button().text == "YES / LEAVE" and dialog.get_cancel_button().text == "NO / STAY", "Leave Battle actions are explicitly labeled")
+			_check(dialog.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and dialog.close_requested.is_connected(Callable(_battle, "_on_escape_battle_cancelled")), "Leave Battle prompt is centered and window close follows the safe cancel path")
 			dialog.canceled.emit()
 			await get_tree().process_frame
 			_check(not dialog.visible and timer != null and not timer.paused and bool(_battle.get("_question_active")), "Cancel resumes the same running battle")
@@ -177,3 +181,15 @@ func _finish() -> void:
 		return
 	print("BATTLE_ESCAPE_REGRESSION_TEST passed=%d failed=%d" % [_checks - _failures.size(), _failures.size()])
 	get_tree().quit(1)
+
+
+func _capture_dialog_screenshot(dialog: ConfirmationDialog, file_name: String) -> void:
+	if DisplayServer.get_name() == "headless" or OS.get_environment("DIALOG_QA_CAPTURE") != "1":
+		return
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var output_path := "user://qa_test_artifacts/" + file_name
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_path).get_base_dir())
+	var texture := dialog.get_texture()
+	if texture != null:
+		_check(texture.get_image().save_png(output_path) == OK, "Actual runtime dialog screenshot saved: %s" % file_name)

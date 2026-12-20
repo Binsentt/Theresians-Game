@@ -334,15 +334,28 @@ func _create_escape_battle_ui() -> void:
 	_escape_confirmation.name = "EscapeConfirmation"
 	_escape_confirmation.title = "Leave Battle?"
 	_escape_confirmation.dialog_text = "Return to the same challenge? You will not receive victory credit or a reward."
+	_escape_confirmation.ok_button_text = "YES / LEAVE"
+	_escape_confirmation.cancel_button_text = "NO / STAY"
 	_escape_confirmation.exclusive = true
 	_escape_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
-	_escape_confirmation.min_size = Vector2i(560, 190)
+	_escape_confirmation.min_size = Vector2i(480, 180)
 	_escape_confirmation.add_theme_stylebox_override("panel", _make_escape_dialog_panel())
+	_escape_confirmation.add_theme_stylebox_override("titlebar", _make_escape_dialog_titlebar())
+	_escape_confirmation.add_theme_stylebox_override("titlebar_selected", _make_escape_dialog_titlebar())
+	_escape_confirmation.add_theme_color_override("title_color", Color("#f2d273"))
+	_escape_confirmation.add_theme_font_override("title_font", load(TIMER_FONT_PATH) as Font)
+	_escape_confirmation.add_theme_font_size_override("title_font_size", 9)
 	_escape_confirmation.add_theme_color_override("font_color", Color("#f4efdc"))
 	_escape_confirmation.add_theme_font_override("font", load(TIMER_FONT_PATH) as Font)
 	_escape_confirmation.add_theme_font_size_override("font_size", 10)
 	_escape_confirmation.confirmed.connect(_on_escape_battle_confirmed)
 	_escape_confirmation.canceled.connect(_on_escape_battle_cancelled)
+	_escape_confirmation.close_requested.connect(_on_escape_battle_cancelled)
+	var prompt := _escape_confirmation.get_label()
+	if prompt != null:
+		prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for button in [_escape_confirmation.get_ok_button(), _escape_confirmation.get_cancel_button()]:
 		button.custom_minimum_size = Vector2(150.0, 46.0)
 		button.add_theme_font_override("font", load(TIMER_FONT_PATH) as Font)
@@ -375,6 +388,18 @@ func _make_escape_dialog_panel() -> StyleBoxFlat:
 	style.content_margin_right = 22.0
 	style.content_margin_top = 18.0
 	style.content_margin_bottom = 18.0
+	return style
+
+
+func _make_escape_dialog_titlebar() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#101e3b")
+	style.border_color = Color("#f2d273")
+	style.border_width_bottom = 2
+	style.content_margin_left = 14.0
+	style.content_margin_right = 14.0
+	style.content_margin_top = 8.0
+	style.content_margin_bottom = 6.0
 	return style
 
 

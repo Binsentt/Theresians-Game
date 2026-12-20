@@ -53,12 +53,16 @@ func _ready() -> void:
 		delete_confirmation.confirmed.connect(_on_delete_confirmed)
 	if not delete_confirmation.canceled.is_connected(_on_delete_canceled):
 		delete_confirmation.canceled.connect(_on_delete_canceled)
+	if not delete_confirmation.close_requested.is_connected(_on_delete_canceled):
+		delete_confirmation.close_requested.connect(_on_delete_canceled)
 	if delete_all_button != null and not delete_all_button.pressed.is_connected(_on_delete_all_requested):
 		delete_all_button.pressed.connect(_on_delete_all_requested)
 	if delete_all_confirmation != null and not delete_all_confirmation.confirmed.is_connected(_on_delete_all_confirmed):
 		delete_all_confirmation.confirmed.connect(_on_delete_all_confirmed)
 	if delete_all_confirmation != null and not delete_all_confirmation.canceled.is_connected(_on_delete_all_canceled):
 		delete_all_confirmation.canceled.connect(_on_delete_all_canceled)
+	if delete_all_confirmation != null and not delete_all_confirmation.close_requested.is_connected(_on_delete_all_canceled):
+		delete_all_confirmation.close_requested.connect(_on_delete_all_canceled)
 	if not get_viewport().size_changed.is_connected(_apply_fixed_canvas_layout):
 		get_viewport().size_changed.connect(_apply_fixed_canvas_layout)
 	_create_change_world_button()
@@ -105,6 +109,7 @@ func _configure_confirmation_dialog(dialog: ConfirmationDialog, destructive_acti
 		return
 	dialog.process_mode = Node.PROCESS_MODE_ALWAYS
 	dialog.exclusive = true
+	dialog.min_size = Vector2i(480, 180)
 	var panel_style := StyleBoxFlat.new()
 	panel_style.bg_color = Color(0.025, 0.055, 0.16, 1.0)
 	panel_style.border_color = Color(0.94902, 0.823529, 0.443137, 1.0)
@@ -117,10 +122,20 @@ func _configure_confirmation_dialog(dialog: ConfirmationDialog, destructive_acti
 	panel_style.shadow_size = 6
 	panel_style.shadow_offset = Vector2(3.0, 3.0)
 	dialog.add_theme_stylebox_override("panel", panel_style)
+	dialog.add_theme_stylebox_override("titlebar", _make_confirmation_titlebar_style())
+	dialog.add_theme_stylebox_override("titlebar_selected", _make_confirmation_titlebar_style())
+	dialog.add_theme_color_override("title_color", Color(1.0, 0.82, 0.32, 1.0))
+	dialog.add_theme_font_override("title_font", CONFIRMATION_FONT)
+	dialog.add_theme_font_size_override("title_font_size", 9)
 	dialog.add_theme_color_override("font_color", Color(0.96, 0.91, 0.77, 1.0))
 	dialog.add_theme_color_override("font_hover_color", Color(1.0, 0.95, 0.78, 1.0))
 	dialog.add_theme_font_override("font", CONFIRMATION_FONT)
 	dialog.add_theme_font_size_override("font_size", 10)
+	var prompt := dialog.get_label()
+	if prompt != null:
+		prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for button: Button in [dialog.get_ok_button(), dialog.get_cancel_button()]:
 		button.custom_minimum_size = Vector2(142.0, 42.0)
 		button.add_theme_font_override("font", CONFIRMATION_FONT)
@@ -132,6 +147,18 @@ func _configure_confirmation_dialog(dialog: ConfirmationDialog, destructive_acti
 		button.add_theme_stylebox_override("normal", _make_confirmation_button_style(false, destructive))
 		button.add_theme_stylebox_override("hover", _make_confirmation_button_style(true, destructive))
 		button.add_theme_stylebox_override("pressed", _make_confirmation_button_style(false, destructive, true))
+
+
+func _make_confirmation_titlebar_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.025, 0.055, 0.16, 1.0)
+	style.border_color = Color(0.94902, 0.823529, 0.443137, 1.0)
+	style.border_width_bottom = 2
+	style.content_margin_left = 14.0
+	style.content_margin_right = 14.0
+	style.content_margin_top = 8.0
+	style.content_margin_bottom = 6.0
+	return style
 
 
 func _make_confirmation_button_style(hovered: bool, destructive: bool, pressed: bool = false) -> StyleBoxFlat:

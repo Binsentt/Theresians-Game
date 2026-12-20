@@ -169,6 +169,7 @@ func _assert_delete_ui_contract() -> void:
 	_assert(load_scene_source.contains('node name="DeleteSaveConfirmation" type="ConfirmationDialog"'), "Load Game owns one delete confirmation dialog")
 	_assert(load_scene_source.contains('dialog_text = "Delete this save?"'), "delete confirmation uses the approved prompt")
 	_assert(load_script_source.contains("dialog.exclusive = true"), "delete confirmation enables exclusivity during runtime configuration")
+	_assert(load_script_source.contains('add_theme_stylebox_override("titlebar", _make_confirmation_titlebar_style())'), "Load Game delete confirmations replace the default gray titlebar")
 	_assert(save_entry_script_source.contains("signal save_delete_requested(save_path: String)"), "save entries expose a selected-save delete signal")
 	_assert(load_script_source.contains("func _on_delete_confirmed() -> void:"), "Load Game handles confirmed deletion")
 	_assert(load_script_source.contains("GameState.delete_save(save_path)"), "confirmed deletion calls the local save owner")
@@ -207,6 +208,8 @@ func _assert_delete_ui_contract() -> void:
 	var saves_container := load_scene.get_node("TextureRect/SavePanel/MarginContainer/Content/ScrollContainer/SavesContainer") as VBoxContainer
 	_assert(confirmation != null, "the actual Main Menu Load Game scene has a confirmation dialog")
 	_assert(confirmation.exclusive, "confirmation blocks background actions while a save is pending")
+	_assert(confirmation.get_theme_stylebox("titlebar") is StyleBoxFlat and confirmation.get_theme_stylebox("titlebar_selected") is StyleBoxFlat, "single-save confirmation renders the fantasy titlebar")
+	_assert(confirmation.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, "single-save confirmation centers its prompt")
 	_assert(_save_list_contains_path(saves_container, _first_save_path), "initial Load Game list contains the first save")
 	_assert(_save_list_contains_path(saves_container, _second_save_path), "initial Load Game list contains the second save")
 	_assert(not _save_list_contains_path(saves_container, _legacy_save_path), "Load Game hides ambiguous legacy data without a manual marker")
@@ -215,7 +218,11 @@ func _assert_delete_ui_contract() -> void:
 	load_scene.call("_on_delete_requested", _first_save_path)
 	await get_tree().process_frame
 	_assert(confirmation.visible, "Delete requests open the confirmation dialog")
+	await _capture_dialog_screenshot(confirmation, "load_game_delete_confirmation.png")
 	var delete_all_confirmation := load_scene.get_node("DeleteAllSaveConfirmation") as ConfirmationDialog
+	_assert(delete_all_confirmation.get_theme_stylebox("titlebar") is StyleBoxFlat and delete_all_confirmation.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, "Delete All confirmation uses the fantasy titlebar and centered prompt")
+	_assert(confirmation.close_requested.is_connected(Callable(load_scene, "_on_delete_canceled")), "window close on a single-save prompt follows the safe cancel path")
+	_assert(delete_all_confirmation.close_requested.is_connected(Callable(load_scene, "_on_delete_all_canceled")), "window close on Delete All follows the safe cancel path")
 	var delete_all_button := load_scene.get_node("TextureRect/SavePanel/MarginContainer/Content/Footer/DeleteAllButton") as Button
 	var delete_all_rect := delete_all_button.get_global_rect()
 	var background_click := InputEventMouseButton.new()
@@ -228,6 +235,7 @@ func _assert_delete_ui_contract() -> void:
 	await get_tree().process_frame
 	_assert(not delete_all_confirmation.visible, "exclusive single-save confirmation blocks the underlying Delete All button")
 	confirmation.canceled.emit()
+	confirmation.hide()
 	await get_tree().process_frame
 	_assert(FileAccess.file_exists(_absolute_path(_first_save_path)), "cancel preserves the selected save")
 	_assert(_save_list_contains_path(saves_container, _first_save_path), "cancel keeps the selected save in the Load Game list")
@@ -235,11 +243,20 @@ func _assert_delete_ui_contract() -> void:
 	load_scene.call("_on_delete_requested", _first_save_path)
 	confirmation.confirmed.emit()
 	await get_tree().process_frame
+	confirmation.hide()
 	_assert(not FileAccess.file_exists(_absolute_path(_first_save_path)), "confirmed deletion removes only the selected save")
 	_assert(FileAccess.file_exists(_absolute_path(_second_save_path)), "confirmed deletion preserves every other save")
 	_assert(not _save_list_contains_path(saves_container, _first_save_path), "Load Game refreshes immediately after deletion")
 	_assert(_save_list_contains_path(saves_container, _second_save_path), "refreshed Load Game list retains the other save")
 	_assert(not GameState.delete_save(_first_save_path), "deleting an already deleted save fails safely")
+	load_scene.call("_on_delete_all_requested")
+	await get_tree().process_frame
+	_assert(delete_all_confirmation.visible, "Delete All opens its own confirmation dialog")
+	await _capture_dialog_screenshot(delete_all_confirmation, "load_game_delete_all_confirmation.png")
+	delete_all_confirmation.canceled.emit()
+	delete_all_confirmation.hide()
+	await get_tree().process_frame
+	_assert(FileAccess.file_exists(_absolute_path(_second_save_path)), "Cancel on Delete All preserves remaining manual saves")
 
 	load_scene.call("_on_delete_requested", _malformed_save_path)
 	confirmation.confirmed.emit()
@@ -256,6 +273,18 @@ func _save_list_contains_path(saves_container: VBoxContainer, save_path: String)
 		if String(entry.get("save_path")) == save_path:
 			return true
 	return false
+
+
+func _capture_dialog_screenshot(dialog: ConfirmationDialog, file_name: String) -> void:
+	if DisplayServer.get_name() == "headless" or OS.get_environment("DIALOG_QA_CAPTURE") != "1":
+		return
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var output_path := "user://qa_test_artifacts/" + file_name
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_path).get_base_dir())
+	var texture := dialog.get_texture()
+	if texture != null:
+		_assert(texture.get_image().save_png(output_path) == OK, "Actual runtime dialog screenshot saved: %s" % file_name)
 
 
 func _find_save(saves: Array[Dictionary], save_path: String) -> Dictionary:
