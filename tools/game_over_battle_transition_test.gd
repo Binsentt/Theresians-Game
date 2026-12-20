@@ -127,12 +127,19 @@ func _run() -> void:
 	_check(panel.get_global_rect().encloses(yes.get_global_rect()) and panel.get_global_rect().encloses(no.get_global_rect()), "Both touch targets remain inside the panel")
 	var backdrop := hud.get_node("GameOverOverlay/ColorRect") as ColorRect
 	_check(backdrop.color.a >= 0.6 and overlay.z_index > 0, "Gameplay remains dimmed behind the modal")
-	await RenderingServer.frame_post_draw
-	var artifact_dir := ProjectSettings.globalize_path("user://qa_test_artifacts")
-	DirAccess.make_dir_recursive_absolute(artifact_dir)
-	var screenshot_result := get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(SCREENSHOT_PATH))
-	_check(screenshot_result == OK, "Actual windowed Game Over screenshot is saved")
-	print("GAME_OVER_SCREENSHOT=" + ProjectSettings.globalize_path(SCREENSHOT_PATH))
+	if DisplayServer.get_name() == "headless":
+		# CI has no rendered window. Keep the behavioral and geometry assertions,
+		# but do not wait for frame_post_draw, which is not guaranteed in headless
+		# mode. Windowed QA still captures the actual runtime panel below.
+		await get_tree().process_frame
+		print("UI_CAPTURE_SKIPPED=headless label=game-over")
+	else:
+		await RenderingServer.frame_post_draw
+		var artifact_dir := ProjectSettings.globalize_path("user://qa_test_artifacts")
+		DirAccess.make_dir_recursive_absolute(artifact_dir)
+		var screenshot_result := get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(SCREENSHOT_PATH))
+		_check(screenshot_result == OK, "Actual windowed Game Over screenshot is saved")
+		print("GAME_OVER_SCREENSHOT=" + ProjectSettings.globalize_path(SCREENSHOT_PATH))
 	# The daily-limit modal intentionally has no retry action. It preserves the
 	# single safe return path after the autosave and server-side session close.
 	overlay.visible = false

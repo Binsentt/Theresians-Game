@@ -275,6 +275,8 @@ jobs:
             "tools/load_game_save_delete_test.tscn|local-qa"
             "tools/original_flow_ingestion_test.tscn|local-qa"
             "tools/game_over_settings_identity_qa_test.tscn|local-qa"
+            "tools/game_over_battle_transition_test.tscn|local-qa"
+            "tools/battle_escape_regression_test.tscn|local-qa"
             "tools/http_api_production_config_test.gd|local-qa"
             "tools/http_api_timeout_test.gd|local-qa"
             "tools/qa_local_runtime_contract_test.tscn|local-qa"
