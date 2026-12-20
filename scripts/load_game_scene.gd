@@ -109,6 +109,10 @@ func _configure_confirmation_dialog(dialog: ConfirmationDialog, destructive_acti
 		return
 	dialog.process_mode = Node.PROCESS_MODE_ALWAYS
 	dialog.exclusive = true
+	dialog.unresizable = true
+	dialog.borderless = true
+	dialog.transient = true
+	dialog.mode = Window.MODE_WINDOWED
 	dialog.min_size = Vector2i(480, 180)
 	var panel_style := StyleBoxFlat.new()
 	panel_style.bg_color = Color(0.025, 0.055, 0.16, 1.0)

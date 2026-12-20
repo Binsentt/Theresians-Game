@@ -3,4 +3,5 @@
 [ext_resource type="Script" path="res://tools/settings_ingame_regression_test.gd" id="1_test"]
 
 [node name="SettingsIngameRegressionTest" type="Node"]
+process_mode = 3
 script = ExtResource("1_test")

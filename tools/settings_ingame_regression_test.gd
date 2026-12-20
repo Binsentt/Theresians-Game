@@ -110,11 +110,11 @@ func _run() -> void:
 			for _frame in range(8):
 				await get_tree().process_frame
 		var saves_container := load_scene.get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/ScrollContainer/SavesContainer") as VBoxContainer
-		print("SETTINGS_LOAD_DIAGNOSTIC verified=%s listed=%d selected_world=%s visible_cards=%d save_path_matches=%s" % [GameState.has_verified_player_session(), GameState.list_saves().size(), String(load_scene.get("_selected_world_key")), saves_container.get_child_count() if saves_container != null else -1, manual_save_path.begins_with(_qa_directory + "/")])
+		print("SETTINGS_LOAD_DIAGNOSTIC verified=%s listed=%d selected_world=%s visible_cards=%d save_path_matches=%s" % [GameState.has_verified_player_session(), GameState.list_saves().size(), str(load_scene.get("_selected_world_key")), saves_container.get_child_count() if saves_container != null else -1, manual_save_path.begins_with(_qa_directory + "/")])
 		_assert(saves_container != null and saves_container.get_child_count() == 1, "Canonical Load Game shows the authenticated Student's one manual save")
 		if saves_container != null and saves_container.get_child_count() == 1:
 			_assert(String(saves_container.get_child(0).get("save_path")).begins_with(_qa_directory + "/"), "Visible Load Game card resolves to the authenticated Student's manual save")
-		_assert_delete_dialogs_themed_and_modal(load_scene)
+		await _assert_delete_dialogs_themed_and_modal(load_scene)
 		var back_button := load_scene.get_node_or_null("Button") as Button
 		_assert(back_button != null, "Canonical Load Game exposes its Back/X button")
 		if back_button != null:
@@ -210,6 +210,9 @@ func _capture_settings_runtime_frame(settings: Control) -> void:
 	if popup == null:
 		return
 	popup.visible = true
+	if DisplayServer.get_name() == "headless":
+		print("SETTINGS_QA_SCREENSHOT_SKIPPED reason=headless_no_rendered_viewport")
+		return
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var action_rects: Array[String] = []
@@ -530,6 +533,7 @@ func _assert_confirmation_theme_and_modal_flags(settings: Control) -> void:
 		if dialog == null:
 			continue
 		_assert(dialog.exclusive, "%s is modal and blocks controls behind it" % property_name)
+		_assert(dialog.unresizable and dialog.borderless and dialog.transient and dialog.mode == Window.MODE_WINDOWED, "%s has no native move or resize chrome" % property_name)
 		var panel := dialog.get_theme_stylebox("panel")
 		_assert(panel is StyleBoxFlat and (panel as StyleBoxFlat).bg_color.is_equal_approx(Color(0.025, 0.055, 0.16, 1.0)), "%s uses the pixel-fantasy navy panel" % property_name)
 		_assert(dialog.get_theme_stylebox("titlebar") is StyleBoxFlat and dialog.get_theme_stylebox("titlebar_selected") is StyleBoxFlat, "%s replaces the default gray titlebar" % property_name)
@@ -580,9 +584,15 @@ func _assert_delete_dialogs_themed_and_modal(load_scene: Node) -> void:
 		if dialog == null:
 			continue
 		_assert(dialog.exclusive, "%s is modal and blocks controls behind it" % path)
+		_assert(dialog.unresizable and dialog.borderless and dialog.transient and dialog.mode == Window.MODE_WINDOWED, "%s is fixed-size without native move or resize chrome" % path)
 		var panel := dialog.get_theme_stylebox("panel")
 		_assert(panel is StyleBoxFlat and (panel as StyleBoxFlat).bg_color.is_equal_approx(Color(0.025, 0.055, 0.16, 1.0)), "%s uses the pixel-fantasy navy panel" % path)
 		_assert(dialog.get_theme_font("font") == load("res://Font/PressStart2P.ttf"), "%s uses the game's pixel font" % path)
+		var was_visible := dialog.visible
+		dialog.visible = true
+		await _capture_dialog_screenshot(dialog, "%s.png" % path.to_snake_case())
+		if not was_visible:
+			dialog.hide()
 
 
 func _function_block(source: String, function_header: String) -> String:
@@ -628,6 +638,9 @@ func _finish() -> void:
 		for failure in _failures:
 			push_error(failure)
 		print("SETTINGS_INGAME_REGRESSION_TEST FAILED checks=%d failures=%d" % [_checks, _failures.size()])
+	if DisplayServer.get_name() == "headless" or OS.get_environment("GODOT_MCP_KEEPALIVE") != "1":
+		get_tree().quit(0 if _failures.is_empty() else 1)
+		return
 	# Keep the MCP debug stream available long enough to read the test report.
 	await get_tree().create_timer(45.0).timeout
 	get_tree().quit(0 if _failures.is_empty() else 1)

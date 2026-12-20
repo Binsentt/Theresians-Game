@@ -338,6 +338,10 @@ func _on_exit_canceled() -> void:
 	_resume_game()
 
 func _apply_confirmation_theme(dialog: ConfirmationDialog, destructive_action: bool = false) -> void:
+	dialog.unresizable = true
+	dialog.borderless = true
+	dialog.transient = true
+	dialog.mode = Window.MODE_WINDOWED
 	var panel_style := StyleBoxFlat.new()
 	panel_style.bg_color = Color(0.025, 0.055, 0.16, 1.0)
 	panel_style.border_color = Color(0.94902, 0.823529, 0.443137, 1.0)

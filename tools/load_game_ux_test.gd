@@ -60,6 +60,7 @@ func _run() -> void:
 	var initial_picker := initial_scene.get("_world_picker") as Node
 	var initial_picker_overlay := initial_picker.get_node_or_null("OverlayLayer") as CanvasLayer if initial_picker != null else null
 	_assert(initial_picker != null and initial_picker.is_inside_tree() and initial_picker_overlay != null and initial_picker_overlay.visible, "Load Game opens the existing World Map carousel before listing saves.")
+	await _capture_load_game_view("load_game_world_map_selection.png")
 	if initial_picker != null:
 		var select_world_button := initial_picker.get_node("OverlayLayer/OverlayRoot/SelectWorldButton") as Button
 		_assert(select_world_button.visible and not select_world_button.disabled, "Unlocked Oakleaf can be selected from the Load Game carousel.")
@@ -70,12 +71,13 @@ func _run() -> void:
 		_assert(select_world_button.disabled and String(initial_picker.get_node("OverlayLayer/OverlayRoot/WorldStatus").text) == "LOCKED", "Unavailable City world remains visibly locked and cannot be selected.")
 		select_world_button.pressed.emit()
 		await get_tree().process_frame
-		_assert(String(initial_scene.get("_selected_world_key")).is_empty(), "Attempting a locked world selection leaves the save filter unchanged.")
+		_assert(str(initial_scene.get("_selected_world_key")).is_empty(), "Attempting a locked world selection leaves the save filter unchanged.")
 		initial_picker.call("_navigate", -1)
 		await get_tree().create_timer(0.16).timeout
 		select_world_button.pressed.emit()
 		await get_tree().process_frame
-	_assert(String(initial_scene.get("_selected_world_key")) == "oakleaf", "Selecting Oakleaf filters the Load Game list by the chosen world.")
+		_assert(str(initial_scene.get("_selected_world_key")) == "oakleaf", "Selecting Oakleaf filters the Load Game list by the chosen world.")
+		await _capture_load_game_view("load_game_saves_grouped_by_world.png")
 	var expected_order: Array[String] = [_same_timestamp_newer_date_path, _newest_path, _middle_path, _oldest_path]
 	_assert(_save_paths(initial_scene) == expected_order, "Load Game orders entries by saved timestamp, then saved date/time, descending")
 	_assert((initial_scene.get_node("TextureRect/SavePanel/MarginContainer/Content/Footer/DeleteAllButton") as Button).visible, "Delete All is placed in the separated Save Panel footer")
@@ -159,6 +161,20 @@ func _mount_load_scene() -> Control:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	return scene
+
+func _capture_load_game_view(file_name: String) -> void:
+	if DisplayServer.get_name() == "headless" or OS.get_environment("LOAD_GAME_QA_CAPTURE") != "1":
+		return
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var output_path := "user://qa_test_artifacts/" + file_name
+	var absolute_path := ProjectSettings.globalize_path(output_path)
+	DirAccess.make_dir_recursive_absolute(absolute_path.get_base_dir())
+	var image := get_viewport().get_texture().get_image()
+	if image != null:
+		_assert(image.save_png(output_path) == OK, "Actual Load Game screenshot saved: %s" % file_name)
+	else:
+		_fail("Could not read the rendered Load Game viewport for %s" % file_name)
 
 func _prepare_fixture_saves() -> void:
 	_write_fixture(_oldest_path, 100, "2026-01-01", "08:00:00", 1)

@@ -338,6 +338,10 @@ func _create_escape_battle_ui() -> void:
 	_escape_confirmation.cancel_button_text = "NO"
 	_escape_confirmation.exclusive = true
 	_escape_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
+	_escape_confirmation.unresizable = true
+	_escape_confirmation.borderless = true
+	_escape_confirmation.transient = true
+	_escape_confirmation.mode = Window.MODE_WINDOWED
 	_escape_confirmation.min_size = Vector2i(480, 180)
 	_escape_confirmation.add_theme_stylebox_override("panel", _make_escape_dialog_panel())
 	_escape_confirmation.add_theme_stylebox_override("titlebar", _make_escape_dialog_titlebar())

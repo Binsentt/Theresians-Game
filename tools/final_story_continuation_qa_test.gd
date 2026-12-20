@@ -261,6 +261,7 @@ func _test_completion_screen_contract() -> void:
 	if the_end_label != null:
 		_expect(the_end_label.autowrap_mode == TextServer.AUTOWRAP_OFF, "THE END remains on one horizontal line")
 		_expect(the_end_label.custom_minimum_size.x >= 180.0, "THE END reserves enough width for narrow viewports")
+	await _capture_story_runtime_screenshot("the_end_card.png")
 	var champion_label := screen.find_child("ChampionLabel", true, false) as Label
 	var champion_plaque := screen.find_child("ChampionPlaque", true, false) as PanelContainer
 	var congrats := screen.find_child("CongratulationsLabel", true, false) as Label
@@ -272,6 +273,7 @@ func _test_completion_screen_contract() -> void:
 	if screen.has_method("get_end_card_duration"):
 		await get_tree().create_timer(float(screen.call("get_end_card_duration")) + 0.1).timeout
 	_expect(summary_content != null and summary_content.visible, "The End card fades out and advances automatically to results")
+	await _capture_story_runtime_screenshot("congratulations_results.png")
 	var title_label := screen.find_child("TitleLabel", true, false) as Label
 	_expect(title_label != null and title_label.text == "THERESIAN'S QUEST COMPLETE", "Results open beneath the prominent completion title")
 	var main_menu_button := screen.find_child("MainMenuButton", true, false) as Button
@@ -305,6 +307,17 @@ func _test_completion_screen_contract() -> void:
 	screen.queue_free()
 	_restore_completion_test_state(original_values)
 	await get_tree().process_frame
+
+func _capture_story_runtime_screenshot(file_name: String) -> void:
+	if DisplayServer.get_name() == "headless" or OS.get_environment("DIALOG_QA_CAPTURE") != "1":
+		return
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var output_path := "user://qa_test_artifacts/" + file_name
+	var absolute_path := ProjectSettings.globalize_path(output_path)
+	DirAccess.make_dir_recursive_absolute(absolute_path.get_base_dir())
+	var viewport_image := get_viewport().get_texture().get_image()
+	_expect(viewport_image != null and viewport_image.save_png(output_path) == OK, "Actual runtime screenshot captured: %s" % file_name)
 
 func _restore_completion_test_state(values: Dictionary) -> void:
 	for key in values:

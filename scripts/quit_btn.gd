@@ -78,6 +78,10 @@ func _build_quit_confirmation() -> void:
 	_quit_confirmation.cancel_button_text = "CANCEL"
 	_quit_confirmation.exclusive = true
 	_quit_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
+	_quit_confirmation.unresizable = true
+	_quit_confirmation.borderless = true
+	_quit_confirmation.transient = true
+	_quit_confirmation.mode = Window.MODE_WINDOWED
 	_quit_confirmation.min_size = EXIT_DIALOG_SIZE
 	_quit_confirmation.add_theme_stylebox_override("panel", _make_dialog_panel())
 	_quit_confirmation.add_theme_stylebox_override("titlebar", _make_titlebar_style())

@@ -35,6 +35,7 @@ func _run() -> void:
 	if dialog == null:
 		_finish()
 		return
+	_check(dialog.unresizable and dialog.borderless and dialog.transient and dialog.mode == Window.MODE_WINDOWED, "Quit confirmation has no native move or resize chrome")
 	_check(not dialog.visible, "Quit confirmation starts hidden")
 	_check(dialog.title == "Quit Game?" and dialog.dialog_text == "Are you sure you want to quit?", "Quit prompt states the action clearly")
 	_check(dialog.get_ok_button().text == "QUIT" and dialog.get_cancel_button().text == "CANCEL", "Quit confirmation has explicit action and cancellation labels")

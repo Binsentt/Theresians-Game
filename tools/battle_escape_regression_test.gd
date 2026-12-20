@@ -96,6 +96,7 @@ func _run() -> void:
 		var dialog := _battle.get_node_or_null("CanvasLayer/EscapeConfirmation") as ConfirmationDialog
 		_check(dialog != null and dialog.visible, "Run opens a confirmation instead of exiting immediately")
 		if dialog != null:
+			_check(dialog.unresizable and dialog.borderless and dialog.transient and dialog.mode == Window.MODE_WINDOWED, "RUN confirmation is fixed-size without native move or resize chrome")
 			await get_tree().process_frame
 			var yes_rect := dialog.get_ok_button().get_global_rect()
 			var no_rect := dialog.get_cancel_button().get_global_rect()
