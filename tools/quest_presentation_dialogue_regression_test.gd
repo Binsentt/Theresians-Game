@@ -271,11 +271,17 @@ func _exercise_dialogue_contract() -> void:
         InputManager.set_mobile_interact_pressed(true)
         GameState.set_mode(GameState.GameMode.DIALOGUE)
         quest_ui.call("begin_dialogue", ["Line 1", "Line 2"])
-        await get_tree().process_frame
+        # begin_dialogue waits for layout to settle before rendering. Wait for
+        # that asynchronous first render, with a finite bound, before checking
+        # that the opening press did not also consume the line.
+        for _frame in range(8):
+            if not String(dialogue_label.text).is_empty():
+                break
+            await get_tree().process_frame
         _expect(dialogue_panel.visible, "Opening dialogue must show the one shared DialoguePanel.")
         _expect(
-            String(dialogue_label.text) == "Line 1",
-            "The opening Interact action must render line 1."
+            String(dialogue_label.text) == "Line 1...",
+            "The opening Interact action must render the first line with its non-final continuation marker."
         )
         _expect(
             int(quest_ui.call("get_dialogue_line_index")) == 0,

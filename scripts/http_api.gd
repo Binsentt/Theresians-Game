@@ -6,12 +6,14 @@ signal request_failed(error: String)
 const DEFAULT_CONFIG_PATH := "res://Data/api_config.json"
 const QA_LOCAL_PROFILE_PATH := "res://Data/api_config.qa_local.json"
 const PRODUCTION_SMOKE_TEST_ENVIRONMENT := "THERESIANS_PRODUCTION_SMOKE_TEST"
+const PRODUCTION_LOGIN_TEST_ENVIRONMENT := "THERESIANS_PRODUCTION_LOGIN_TEST"
 const QA_LOCAL_ENVIRONMENT_VARIABLE := "THERESIANS_QA_LOCAL"
 const DEFAULT_LOCAL_QA_URL := "http://127.0.0.1:5000"
 const MAX_RETRY_AFTER_SECONDS := 3600
 var base_url: String = ""
 var default_timeout_ms: int = 10000
 var production_qa_mode := false
+var production_login_test_mode := false
 var local_qa_only := false
 var qa_local_profile_active := false
 var android_qa_mode := false
@@ -42,11 +44,15 @@ func _ready() -> void:
 			cfg = parsed_config
 	if not cfg.is_empty():
 		var production_smoke_test_enabled := is_production_qa_enabled(cfg, is_production_smoke_test_enabled())
+		var production_login_test_requested := is_production_login_test_enabled()
 		var local_qa_requested := qa_local_profile_active or is_local_qa_requested()
-		production_qa_mode = debug_build and production_smoke_test_enabled and not local_qa_requested
+		# Login-only is the more restrictive opt-in and must win if both flags leak
+		# into the launching shell from an older broad smoke-test session.
+		production_login_test_mode = debug_build and production_login_test_requested and not local_qa_requested
+		production_qa_mode = debug_build and production_smoke_test_enabled and not production_login_test_mode and not local_qa_requested
 		local_qa_only = should_use_local_only_mode(debug_build, production_qa_mode, local_qa_requested)
-		var configured_url := resolve_api_base_url(cfg, debug_build, production_smoke_test_enabled, local_qa_requested)
-		var requires_production_url := (not debug_build and not local_qa_requested) or (production_smoke_test_enabled and not local_qa_requested)
+		var configured_url := resolve_api_base_url(cfg, debug_build, production_smoke_test_enabled, local_qa_requested, production_login_test_mode)
+		var requires_production_url := (not debug_build and not local_qa_requested) or ((production_smoke_test_enabled or production_login_test_mode) and not local_qa_requested)
 		if local_qa_requested and not is_loopback_url(configured_url):
 			base_url = ""
 			local_qa_only = true
@@ -62,7 +68,7 @@ func _ready() -> void:
 			else:
 				push_warning("HttpApi: no usable API URL is configured for this build; remote API requests are disabled.")
 		if debug_build:
-			var mode_label := "LOCAL QA ONLY" if local_qa_only else ("PRODUCTION QA" if production_qa_mode else "LOCAL DEVELOPMENT")
+			var mode_label := "PRODUCTION LOGIN TEST (PROFILE GET ONLY)" if production_login_test_mode else ("LOCAL QA ONLY" if local_qa_only else ("PRODUCTION QA" if production_qa_mode else "LOCAL DEVELOPMENT"))
 			print("API MODE: " + mode_label + " — " + (base_url if base_url != "" else "disabled (invalid API URL)"))
 			print("API CONFIG SOURCE: " + config_source_path)
 			print("CANONICAL RUNTIME: pid=" + str(OS.get_process_id()) + " project=" + ProjectSettings.globalize_path("res://"))
@@ -115,6 +121,7 @@ func enable_local_qa_mode(local_url: String = DEFAULT_LOCAL_QA_URL) -> bool:
 		return false
 	local_qa_only = true
 	production_qa_mode = false
+	production_login_test_mode = false
 	base_url = candidate
 	print("API MODE: LOCAL QA ONLY — " + base_url)
 	return true
@@ -225,10 +232,13 @@ func resolve_api_base_url(
 	config: Dictionary,
 	is_debug_build: bool,
 	production_smoke_test_enabled: bool,
-	local_qa_requested: bool = false
+	local_qa_requested: bool = false,
+	production_login_test_enabled: bool = false
 ) -> String:
 	if local_qa_requested:
 		return String(config.get("api_base_url", config.get("development_url", DEFAULT_LOCAL_QA_URL))).strip_edges()
+	if is_debug_build and production_login_test_enabled:
+		return String(config.get("production_url", "")).strip_edges()
 	return resolve_configured_base_url_for_environment(config, is_debug_build, production_smoke_test_enabled)
 
 
@@ -252,6 +262,10 @@ func should_use_local_only_mode(is_debug_build: bool, production_qa_enabled: boo
 
 func is_production_smoke_test_enabled() -> bool:
 	return OS.get_environment(PRODUCTION_SMOKE_TEST_ENVIRONMENT).strip_edges() == "1"
+
+
+func is_production_login_test_enabled() -> bool:
+	return OS.get_environment(PRODUCTION_LOGIN_TEST_ENVIRONMENT).strip_edges() == "1"
 
 
 func _is_usable_base_url(value: String, requires_production_url: bool = false) -> bool:
@@ -307,16 +321,65 @@ func _build_url(path: String, params: Dictionary = {}) -> String:
 	return full
 
 
-func _qa_request_allowed() -> bool:
-	if android_qa_mode:
+func is_production_login_profile_get_allowed(path: String, is_get_request: bool) -> bool:
+	if not production_login_test_mode or not is_get_request:
 		return false
+	const PROFILE_PREFIX := "/api/game/profile/check/"
+	if not path.begins_with(PROFILE_PREFIX):
+		return false
+	var student_id := path.substr(PROFILE_PREFIX.length())
+	if student_id.length() != 6 and student_id.length() != 8:
+		return false
+	for index in range(student_id.length()):
+		var character_code := student_id.unicode_at(index)
+		if character_code < 48 or character_code > 57:
+			return false
+	return true
+
+
+func is_request_allowed(method: int, path: String) -> bool:
+	if android_qa_mode or base_url.strip_edges().is_empty():
+		return false
+	if production_login_test_mode:
+		return _is_usable_base_url(base_url, true) and method == HTTPClient.METHOD_GET and is_production_login_profile_get_allowed(path, true)
 	if local_qa_only and not is_loopback_url(base_url):
-		push_error("QA_LOCAL_REMOTE_BLOCKED")
-		return false
-	if base_url.strip_edges().is_empty():
-		push_warning("HttpApi: request blocked because no API base URL is configured.")
 		return false
 	return true
+
+
+func is_production_login_only_mode() -> bool:
+	return production_login_test_mode
+
+
+func _http_method_name(method: int) -> String:
+	match method:
+		HTTPClient.METHOD_GET: return "GET"
+		HTTPClient.METHOD_POST: return "POST"
+		HTTPClient.METHOD_PUT: return "PUT"
+		HTTPClient.METHOD_PATCH: return "PATCH"
+		HTTPClient.METHOD_DELETE: return "DELETE"
+		_: return "OTHER"
+
+
+func _safe_route_label(path: String) -> String:
+	var normalized_path := path.trim_prefix("/").trim_suffix("/")
+	if normalized_path == "api/playtime/start":
+		return "/api/playtime/start"
+	if normalized_path.begins_with("api/game/profile/check/"):
+		return "/api/game/profile/check/{student_id}"
+	return "/[other]"
+
+
+func _log_blocked_request(method: int, path: String) -> void:
+	print("HTTP REQUEST BLOCKED: method=%s route=%s" % [_http_method_name(method), _safe_route_label(path)])
+
+
+func _qa_request_allowed(path: String = "", is_get_request: bool = false) -> bool:
+	var method := HTTPClient.METHOD_GET if is_get_request else HTTPClient.METHOD_POST
+	if is_request_allowed(method, path):
+		return true
+	_log_blocked_request(method, path)
+	return false
 
 
 func _create_request(timeout_ms: int = -1) -> HTTPRequest:
@@ -326,15 +389,19 @@ func _create_request(timeout_ms: int = -1) -> HTTPRequest:
 	add_child(http)
 	return http
 
+
+func _dispatch_http_request(http: HTTPRequest, url: String, headers: Array, method: int, body: String) -> int:
+	return http.request(url, PackedStringArray(headers), method, body)
+
 func request_get(path: String, params: Dictionary = {}, timeout_ms: int = -1) -> Dictionary:
-	if not _qa_request_allowed():
-		return {"ok": false, "error": "Local QA boundary rejected a non-loopback API base."}
+	if not _qa_request_allowed(path, true):
+		return {"ok": false, "error": "Request blocked by active API safety policy."}
 	var url := _build_url(path, params)
 	var http := _create_request(timeout_ms)
 	var trace_profile := production_qa_mode and path.trim_prefix("/").begins_with("api/game/profile/check/")
 	if trace_profile:
 		print("PROFILE CHECK REQUEST: pid=" + str(OS.get_process_id()) + " GET " + base_url + "/api/game/profile/check/[STUDENT]?parent_id=[PARENT]")
-	var err := http.request(url, [], HTTPClient.METHOD_GET, "")
+	var err := _dispatch_http_request(http, url, [], HTTPClient.METHOD_GET, "")
 	if err != OK:
 		if trace_profile:
 			print("PROFILE CHECK START ERROR: pid=" + str(OS.get_process_id()) + " error_code=" + str(err))
@@ -379,13 +446,13 @@ func profile_check_diagnostic(result_code: int, response_code: int, response: Di
 	}
 
 func request_post(path: String, payload: Dictionary, timeout_ms: int = -1) -> Dictionary:
-	if not _qa_request_allowed():
-		return {"ok": false, "error": "Local QA boundary rejected a non-loopback API base."}
+	if not _qa_request_allowed(path, false):
+		return {"ok": false, "error": "Request blocked by active API safety policy."}
 	var url := _build_url(path, {})
 	var body := JSON.stringify(payload)
 	var headers := ["Content-Type: application/json"]
 	var http := _create_request(timeout_ms)
-	var err := http.request(url, headers, HTTPClient.METHOD_POST, body)
+	var err := _dispatch_http_request(http, url, headers, HTTPClient.METHOD_POST, body)
 	if err != OK:
 		http.queue_free()
 		return {"ok": false, "error": str(err)}

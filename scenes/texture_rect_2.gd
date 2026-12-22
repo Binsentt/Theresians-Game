@@ -633,8 +633,23 @@ func _on_start_pressed(world_key: String, world_scene_path: String) -> void:
 		_play_transitioning = false
 		return
 	var registration := GameState.get_new_game_registration()
+	var http_api := get_node_or_null("/root/HttpApi")
+	var login_only_requested := (
+		OS.is_debug_build()
+		and OS.get_environment("THERESIANS_PRODUCTION_LOGIN_TEST").strip_edges() == "1"
+		and OS.get_environment("THERESIANS_QA_LOCAL").strip_edges() != "1"
+	)
+	var login_only_active := login_only_requested
+	if http_api != null and http_api.has_method("is_production_login_only_mode"):
+		login_only_active = login_only_active or bool(http_api.call("is_production_login_only_mode"))
+	if login_only_active:
+		print("HTTP REQUEST BLOCKED: method=POST route=/api/playtime/start")
+		_show_validation("Login-only test permits profile verification only. Gameplay is disabled.")
+		_animate_button(start_btn, normal_scale, release_duration)
+		_play_transitioning = false
+		return
 	if OS.is_debug_build():
-		print("NEW GAME PLAY REQUEST: method=POST route=/api/playtime/start target_base_url=%s" % str(get_node_or_null("/root/HttpApi").get("base_url") if get_node_or_null("/root/HttpApi") != null else "unavailable"))
+		print("NEW GAME PLAY: server authorization required")
 	_playtime_request_pending = true
 	call_deferred("_show_playtime_connecting_status_after_delay")
 	var playtimeResult := await RemoteSync.request_playtime_session({
