@@ -33,6 +33,9 @@ func check_for_update() -> bool:
 	if OS.get_name() != "Android" or _check_attempted:
 		return false
 	_check_attempted = true
+	if not _remote_get_allowed_during_login_test("/android-update-manifest"):
+		update_failed.emit("request_blocked_by_active_api_policy")
+		return false
 	if not Engine.has_singleton("TheresianAndroidUpdateBridge"):
 		update_failed.emit("native_bridge_unavailable")
 		return false
@@ -123,6 +126,9 @@ func _on_dialog_primary_action() -> void:
 func _start_download() -> void:
 	if _download_attempted or _manifest.is_empty():
 		return
+	if not _remote_get_allowed_during_login_test("/android-update-apk"):
+		update_failed.emit("request_blocked_by_active_api_policy")
+		return
 	_download_attempted = true
 	var update_directory := String(_bridge.getUpdateDirectoryPath())
 	if update_directory.is_empty() or DirAccess.make_dir_recursive_absolute(update_directory) != OK:
@@ -154,6 +160,21 @@ func _start_download() -> void:
 		_dialog.set_download_retry_ready("Download could not start. Tap to try again. No update was installed.")
 		return
 	_install_poll.start()
+
+
+func _remote_get_allowed_during_login_test(safe_route: String) -> bool:
+	var http_api := get_node_or_null("/root/HttpApi")
+	var login_test_requested := (
+		OS.is_debug_build()
+		and OS.get_environment("THERESIANS_PRODUCTION_LOGIN_TEST").strip_edges() == "1"
+		and OS.get_environment("THERESIANS_QA_LOCAL").strip_edges() != "1"
+	)
+	if http_api != null and http_api.has_method("is_production_login_only_mode"):
+		login_test_requested = login_test_requested or bool(http_api.call("is_production_login_only_mode"))
+	if login_test_requested:
+		print("HTTP REQUEST BLOCKED: method=GET route=%s" % safe_route)
+		return false
+	return true
 
 
 func _on_apk_download_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:

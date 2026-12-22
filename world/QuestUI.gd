@@ -20,6 +20,7 @@ var _dialogue_nameplate: PanelContainer
 var _dialogue_speaker_label: Label
 var _dialogue_line_index := 0
 var _dialogue_active := false
+var _scene_exiting := false
 var _await_release_after_open := false
 var _final_close_consumed := false
 var _completion_presentation_shown := false
@@ -62,6 +63,13 @@ func _ready() -> void:
 	update_task_ui()
 
 
+func _exit_tree() -> void:
+	# Wake dialogue callers when navigation removes this scene. Otherwise they
+	# remain suspended on dialogue_closed and retain the old UI/resources.
+	_scene_exiting = true
+	_close_dialogue()
+
+
 func _process(_delta: float) -> void:
 	if not _dialogue_active:
 		return
@@ -95,8 +103,6 @@ func begin_dialogue(lines: Array, speaker_name: String = "") -> void:
 		return
 	_dialogue_lines = _normalize_dialogue_lines(lines)
 	if _dialogue_lines.is_empty():
-		call_deferred("_close_dialogue")
-		await dialogue_closed
 		return
 
 	_dialogue_active = true
@@ -110,6 +116,8 @@ func begin_dialogue(lines: Array, speaker_name: String = "") -> void:
 		_position_dialogue_nameplate()
 	# Let anchors resolve at the current viewport size before wrapping.
 	await get_tree().process_frame
+	if _scene_exiting or not is_inside_tree():
+		return
 	if dialogue_label != null:
 		var dialogue_font := dialogue_label.get_theme_font("font")
 		var font_size := dialogue_label.get_theme_font_size("font_size")
@@ -135,6 +143,8 @@ func show_completed_with_dialogue(speaker_name: String = "") -> void:
 
 	var current_task_data: Dictionary = GameState.tasks[GameState.current_task_index]
 	await begin_dialogue(current_task_data.get("dialogue", []), speaker_name)
+	if _scene_exiting or not is_inside_tree():
+		return
 
 	if current_task_data.has("next_scene"):
 		if not GameState.playtime_authorized:
@@ -226,6 +236,8 @@ func play_teacher_dialogue() -> void:
 			and bool(GameState.call("is_city_school_active")):
 		var school_task: Dictionary = GameState.tasks[GameState.CITY_SCHOOL_TASK_INDEX]
 		await begin_dialogue(school_task.get("dialogue", []), "Teacher")
+		if _scene_exiting or not is_inside_tree():
+			return
 		GameState.complete_city_school_teacher()
 		update_task_ui()
 		return
@@ -233,6 +245,8 @@ func play_teacher_dialogue() -> void:
 			and bool(GameState.call("is_oakleaf_return_to_teacher_active")):
 		var return_task: Dictionary = GameState.tasks[GameState.current_task_index]
 		await begin_dialogue(return_task.get("dialogue", []), "Teacher")
+		if _scene_exiting or not is_inside_tree():
+			return
 		GameState.complete_oakleaf_teacher_return()
 		update_task_ui()
 		return
@@ -240,6 +254,8 @@ func play_teacher_dialogue() -> void:
 			and bool(GameState.call("is_final_teacher_active")):
 		var final_task: Dictionary = GameState.tasks[GameState.FINAL_TEACHER_TASK_INDEX]
 		await begin_dialogue(final_task.get("dialogue", []), "Teacher")
+		if _scene_exiting or not is_inside_tree():
+			return
 		if not GameState.playtime_authorized:
 			return
 		var player := get_tree().get_first_node_in_group("player_character") as Node2D
@@ -248,7 +264,7 @@ func play_teacher_dialogue() -> void:
 			return
 		var source_position := player.global_position if player != null else GameState.player_position
 		await BATTLE_TRANSITION.play(source_scene)
-		if not is_instance_valid(source_scene):
+		if _scene_exiting or not is_inside_tree() or not is_instance_valid(source_scene):
 			return
 		GameState.begin_encounter({
 			"encounter_id": String(final_task.get("encounter_id", "final_teacher")),
@@ -292,6 +308,8 @@ func play_teacher_dialogue() -> void:
 		return
 	if GameState.journey_complete and _is_school_scene():
 		await begin_dialogue([POST_COMPLETION_TEACHER_LINE], "Teacher")
+		if _scene_exiting or not is_inside_tree():
+			return
 		update_task_ui()
 		return
 	await show_completed_with_dialogue("Teacher")

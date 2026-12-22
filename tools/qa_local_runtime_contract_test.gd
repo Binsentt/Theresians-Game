@@ -19,6 +19,9 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	# The contract test starts Main Menu scenes but does not validate audio.
+	# Disable the autoload's scene watcher and release its looped stream first.
+	await _release_test_music()
 	_capture_real_terms_app_acceptance_read_only()
 	var http := get_node_or_null("/root/HttpApi")
 	var remote := get_node_or_null("/root/RemoteSync")
@@ -262,4 +265,23 @@ func _finish() -> void:
 		result_file.close()
 	print("QA_LOCAL_RUNTIME_CONTRACT_TEST " + JSON.stringify(result))
 	await get_tree().create_timer(45.0).timeout
+	await _release_test_music()
 	get_tree().quit(0 if failed == 0 else 1)
+
+
+func _release_test_music() -> void:
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager == null:
+		return
+	music_manager.set_process(false)
+	if music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+	var player := music_manager.get_node_or_null("BackgroundMusicPlayer") as AudioStreamPlayer
+	if player != null and player.playing:
+		player.stop()
+	if player != null:
+		player.stream = null
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# Allow the audio server to release its playback reference after stop().
+	await get_tree().create_timer(0.25).timeout

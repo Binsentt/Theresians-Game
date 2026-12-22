@@ -179,7 +179,7 @@ func _wait_for_transition(wizard: Node) -> void:
 	while Time.get_ticks_msec() < deadline:
 		if not bool(wizard.get("_step_transitioning")):
 			return
-		await create_timer(0.01).timeout
+		await _wait_seconds(0.01)
 	failures.append("Registration panel transition did not complete")
 
 
@@ -188,7 +188,7 @@ func _wait_for_scene(expected_path: String, timeout_frames: int) -> bool:
 	while Time.get_ticks_msec() < deadline:
 		if current_scene != null and current_scene.scene_file_path == expected_path:
 			return true
-		await create_timer(0.01).timeout
+		await _wait_seconds(0.01)
 	var current_path := "<none>" if current_scene == null else current_scene.scene_file_path
 	var detail := "current_scene=%s" % current_path
 	if current_scene != null and current_scene.scene_file_path == LOADING_SCENE:
@@ -221,7 +221,14 @@ func _set_line_edit_text(input: LineEdit, text_value: String) -> void:
 
 
 func _wait_seconds(seconds: float) -> void:
-	await create_timer(seconds).timeout
+	var wait_timer := Timer.new()
+	wait_timer.one_shot = true
+	wait_timer.wait_time = seconds
+	get_root().add_child(wait_timer)
+	wait_timer.start()
+	await wait_timer.timeout
+	wait_timer.queue_free()
+	await process_frame
 
 
 func _assert(condition: bool, message: String) -> void:
@@ -230,6 +237,27 @@ func _assert(condition: bool, message: String) -> void:
 
 
 func _finish() -> void:
+	_assert(await _wait_for_notifications_idle(8.0), "Quest notification timers finish before lease-flow test shutdown")
+	# New Game may schedule a 0.75-second connecting-status fallback, and a
+	# progression reset can invalidate a queued notice while its 3-second
+	# presentation coroutine finishes. Let both bounded tasks settle before exit.
+	await _wait_seconds(3.5)
+	var music_manager := get_root().get_node_or_null("MusicManager")
+	if music_manager != null and music_manager.has_method("stop_music"):
+		music_manager.set_process(false)
+		await music_manager.stop_music()
+	var music_player := get_root().get_node_or_null("MusicManager/BackgroundMusicPlayer") as AudioStreamPlayer
+	if music_player != null:
+		var fade_tween := music_manager.get("_fade_tween") as Tween
+		if fade_tween != null and fade_tween.is_running():
+			fade_tween.kill()
+		music_player.stop()
+		music_player.stream = null
+		music_player.volume_db = 0.0
+		await process_frame
+		await process_frame
+	_assert(music_player == null or (not music_player.playing and music_player.stream == null),
+		"Music playback resources are released before lease-flow test shutdown")
 	if game_state != null and game_state.has_method("reset_terms_app_acceptance_path_for_qa"):
 		game_state.call("reset_terms_app_acceptance_path_for_qa")
 	if not _terms_acceptance_path.is_empty() and FileAccess.file_exists(_terms_acceptance_path):
@@ -242,3 +270,19 @@ func _finish() -> void:
 		push_error(failure)
 	print("NEW_GAME_RELEASE_LEASE_FLOW_TEST: FAIL")
 	quit(1)
+
+
+func _wait_for_notifications_idle(timeout_seconds: float) -> bool:
+	var manager := get_root().get_node_or_null("QuestNotificationManager")
+	if manager == null:
+		return true
+	var deadline := Time.get_ticks_msec() + int(timeout_seconds * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if String(manager.call("get_active_notification_key")) == "" \
+				and int(manager.call("get_pending_notification_count")) == 0:
+			await process_frame
+			if String(manager.call("get_active_notification_key")) == "" \
+					and int(manager.call("get_pending_notification_count")) == 0:
+				return true
+		await process_frame
+	return false

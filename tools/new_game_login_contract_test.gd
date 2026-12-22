@@ -64,6 +64,18 @@ func _run() -> void:
 	await _verify_archived_parent()
 	await _verify_deleted_family()
 	await _verify_input_validation()
+	_expect(await _wait_for_notifications_idle(8.0), "Quest notification timers finish before login contract shutdown")
+	# A successful play request schedules a 0.75-second "Connecting..." UI
+	# fallback. Let that production coroutine finish before this test quits, so
+	# the harness does not abandon its SceneTreeTimer at process shutdown.
+	var lifecycle_drain_timer := Timer.new()
+	lifecycle_drain_timer.one_shot = true
+	lifecycle_drain_timer.wait_time = 1.0
+	add_child(lifecycle_drain_timer)
+	lifecycle_drain_timer.start()
+	await lifecycle_drain_timer.timeout
+	lifecycle_drain_timer.queue_free()
+	await get_tree().process_frame
 	_finish()
 
 
@@ -131,14 +143,14 @@ func _verify_current_eight_digit_pair_and_tutorial() -> void:
 
 	var right_arrow := carousel.get_node("OverlayLayer/OverlayRoot/RightArrow") as Button
 	right_arrow.pressed.emit()
-	await get_tree().create_timer(0.18).timeout
+	await _wait_seconds(0.18)
 	_expect(select_world.disabled and world_status.text == "LOCKED", "locked City remains unselectable in New Game")
 	select_world.pressed.emit()
 	await get_tree().process_frame
 	_expect(get_tree().current_scene.scene_file_path == NEW_GAME and _remote.requests.is_empty(), "attempting START on a locked world does not enter gameplay or request a session")
 	var left_arrow := carousel.get_node("OverlayLayer/OverlayRoot/LeftArrow") as Button
 	left_arrow.pressed.emit()
-	await get_tree().create_timer(0.18).timeout
+	await _wait_seconds(0.18)
 	_expect(not select_world.disabled and world_status.text == "AVAILABLE TO START", "returning to Oakleaf restores its eligible START action")
 
 	select_world.pressed.emit()
@@ -482,10 +494,54 @@ func _wait_for_visible(node: CanvasItem, frames: int) -> bool:
 	return false
 
 
-func _wait_for_scene(path: String, frames: int) -> bool:
-	for _index in frames:
+func _wait_for_scene(path: String, max_frames: int) -> bool:
+	# Threaded scene imports can complete after hundreds of headless frames when
+	# those frames run faster than wall time. Check every frame so brief loading
+	# scenes are observed, and periodically yield real time for the loader thread.
+	var poll_timer := Timer.new()
+	poll_timer.one_shot = true
+	poll_timer.wait_time = 0.2
+	add_child(poll_timer)
+	var reached := false
+	for frame_index in max_frames:
 		if get_tree().current_scene != null and get_tree().current_scene.scene_file_path == path:
-			return true
+			reached = true
+			break
+		await get_tree().process_frame
+		if frame_index % 6 == 5:
+			poll_timer.start()
+			await poll_timer.timeout
+			poll_timer.stop()
+	if not reached and get_tree().current_scene != null:
+		reached = get_tree().current_scene.scene_file_path == path
+	poll_timer.queue_free()
+	await get_tree().process_frame
+	return reached
+
+
+func _wait_seconds(seconds: float) -> void:
+	var wait_timer := Timer.new()
+	wait_timer.one_shot = true
+	wait_timer.wait_time = seconds
+	add_child(wait_timer)
+	wait_timer.start()
+	await wait_timer.timeout
+	wait_timer.queue_free()
+	await get_tree().process_frame
+
+
+func _wait_for_notifications_idle(timeout_seconds: float) -> bool:
+	var manager := get_node_or_null("/root/QuestNotificationManager")
+	if manager == null:
+		return true
+	var deadline := Time.get_ticks_msec() + int(timeout_seconds * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if String(manager.call("get_active_notification_key")) == "" \
+				and int(manager.call("get_pending_notification_count")) == 0:
+			await get_tree().process_frame
+			if String(manager.call("get_active_notification_key")) == "" \
+					and int(manager.call("get_pending_notification_count")) == 0:
+				return true
 		await get_tree().process_frame
 	return false
 
@@ -518,6 +574,24 @@ func _expect(condition: bool, message: String) -> void:
 
 
 func _finish() -> void:
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager != null and music_manager.has_method("stop_music"):
+		# The manager watches current_scene and can start another track on the
+		# same frame the test is closing. Disable that watcher for test teardown.
+		music_manager.set_process(false)
+		await music_manager.stop_music()
+	var music_player := get_node_or_null("/root/MusicManager/BackgroundMusicPlayer") as AudioStreamPlayer
+	if music_player != null:
+		var fade_tween := music_manager.get("_fade_tween") as Tween
+		if fade_tween != null and fade_tween.is_running():
+			fade_tween.kill()
+		music_player.stop()
+		music_player.stream = null
+		music_player.volume_db = 0.0
+		await get_tree().process_frame
+		await get_tree().process_frame
+	_expect(music_player == null or (not music_player.playing and music_player.stream == null),
+		"Music playback resources are released before login contract shutdown")
 	if _state != null and _state.has_method("reset_terms_app_acceptance_path_for_qa"):
 		_state.call("reset_terms_app_acceptance_path_for_qa")
 	if not _terms_qa_acceptance_path.is_empty() and FileAccess.file_exists(_terms_qa_acceptance_path):

@@ -4,6 +4,7 @@ const NORMAL_RESULT := "user://qa_test_artifacts/normal_dialogue_runtime.json"
 const DIALOGUE_PAGINATOR := preload("res://scripts/dialogue_paginator.gd")
 const LONG_FIXTURE := "This longer dialogue checks that every word stays readable inside the original padded box. The shared container must wrap the text and keep its bottom margin without covering the action button."
 var normal_observed: Array[Dictionary] = []
+var pagination_contract_checked := false
 
 func _run() -> void:
 	# Keep project autoload singletons alive. Gameplay scenes call HttpApi from
@@ -58,6 +59,9 @@ func _normal_scene(scene_path: String) -> void:
 	var speaker_label := nameplate.get_node("SpeakerNameLabel") as Label
 	var style := panel.get_theme_stylebox("panel")
 	var font := label.get_theme_font("font")
+	if not pagination_contract_checked:
+		pagination_contract_checked = true
+		_verify_pagination_contract(font, label.get_theme_font_size("font_size"), panel.size.x - 56.0)
 	var expected_width: float = scene.get_viewport_rect().size.x * 0.67
 	var expected_height: float = scene.get_viewport_rect().size.y * 0.20
 	var actors := ["Teacher"] if scene_path == TEACHER else ["girl_npc", "NPC", "villager-female", "NPC1"]
@@ -122,14 +126,51 @@ func _normal_scene(scene_path: String) -> void:
 		var expected_text := LONG_FIXTURE + " Short line."
 		_expect(pages.size() > 2 and DIALOGUE_PAGINATOR.normalize_pages(pages) == expected_text,
 			"long fixture is paginated and every word survives without reordering or loss")
+		var continuation_markers_valid := pages.size() > 1
+		for page_index in range(pages.size()):
+			var page_text := String(pages[page_index])
+			if page_index < pages.size() - 1:
+				continuation_markers_valid = continuation_markers_valid and page_text.ends_with("...")
+			else:
+				continuation_markers_valid = continuation_markers_valid and not page_text.ends_with("...")
+		_expect(continuation_markers_valid, "only non-final long-dialogue pages end with a continuation marker")
 		_expect(label.text == pages[0] and label.get_line_count() <= 2, "first long-text page stays inside the fixed two-line content area")
-		for _page in range(pages.size()):
+		_expect(ui.get_dialogue_line_index() == 0 and label.text == pages[0], "dialogue opens on its first page without the opening interaction skipping it")
+		for page_index in range(pages.size()):
 			if not ui.is_dialogue_active():
 				break
 			await _tap(scene)
+			if page_index < pages.size() - 1:
+				_expect(ui.is_dialogue_active() and ui.get_dialogue_line_index() == page_index + 1
+					and label.text == pages[page_index + 1], "ACT advances exactly one continuation page in order")
 		_expect(not ui.is_dialogue_active() and state.current_task_index == task_before_long_fixture, "long fixture reaches its final page, then closes without changing the quest")
 		state.pop_mode()
 		_expect(not panel.visible, "Long fixture final deliberate close still works")
+
+func _verify_pagination_contract(font: Font, font_size: int, available_width: float) -> void:
+	var short_source := "A short authored line."
+	var short_pages := DIALOGUE_PAGINATOR.paginate_lines([short_source], font, font_size, available_width, 2)
+	_expect(short_pages.size() == 1 and short_pages[0] == short_source and not short_pages[0].ends_with("..."),
+		"short dialogue remains one unmarked page")
+	var long_source := "The village bridge is restored, and every family can safely return home. "
+	long_source += "The travelers thank their friends for the patient work and steady courage. "
+	long_source += "The celebration begins when the last cart arrives."
+	var long_pages := DIALOGUE_PAGINATOR.paginate_lines([long_source], font, font_size, available_width, 2)
+	var markers_valid := long_pages.size() > 1
+	for page_index in range(long_pages.size()):
+		var page_text := long_pages[page_index]
+		if page_index < long_pages.size() - 1:
+			markers_valid = markers_valid and page_text.ends_with("...")
+		else:
+			markers_valid = markers_valid and not page_text.ends_with("...")
+	_expect(markers_valid, "multi-page dialogue marks every non-final page and leaves the final page unmarked")
+	_expect(DIALOGUE_PAGINATOR.normalize_pages(long_pages) == long_source,
+		"word-boundary pagination reconstructs every authored character and space in order")
+	var authored_ending := "The village is safe..."
+	var authored_pages := DIALOGUE_PAGINATOR.paginate_lines([authored_ending], font, font_size, available_width, 2)
+	_expect(authored_pages.size() == 1 and authored_pages[0] == authored_ending
+		and DIALOGUE_PAGINATOR.normalize_pages(authored_pages) == authored_ending,
+		"authored final ellipsis is retained without adding a continuation marker")
 
 func _measure(scene: Node, actor_name: String, stage: String, expected_width: float, expected_height: float, long_text: bool = false) -> void:
 	var panel := scene.get_node("CanvasLayer/DialoguePanel") as Control

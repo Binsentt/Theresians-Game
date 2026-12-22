@@ -291,9 +291,26 @@ func _finish() -> void:
 		file.close()
 	if _failures.is_empty():
 		print("OAKLEAF_PATH_AND_NPC_RUNTIME_TEST PASSED")
-		get_tree().quit(0)
+	else:
+		for failure in _failures:
+			push_error(failure)
+		print("OAKLEAF_PATH_AND_NPC_RUNTIME_TEST FAILED")
+	await _release_test_music()
+	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
+func _release_test_music() -> void:
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager == null:
 		return
-	for failure in _failures:
-		push_error(failure)
-	print("OAKLEAF_PATH_AND_NPC_RUNTIME_TEST FAILED")
-	get_tree().quit(1)
+	music_manager.set_process(false)
+	if music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+	var player := music_manager.get_node_or_null("BackgroundMusicPlayer") as AudioStreamPlayer
+	if player != null and player.playing:
+		player.stop()
+	if player != null:
+		player.stream = null
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().create_timer(0.25).timeout

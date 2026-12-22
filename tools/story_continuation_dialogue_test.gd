@@ -159,7 +159,7 @@ func _verify_cutscene_dialogue_input() -> void:
 	await get_tree().process_frame
 	_expect(not controls.get_node("Root/ActionMargin/ActionButton").is_visible_in_tree(), "CUTSCENE hides normal mobile ACT during the automatic Old Lady dialogue")
 	_expect(speaker_label.visible and speaker_label.text == "Old Lady", "Automatic thank-you uses the Old Lady nameplate")
-	_expect(label.text == "Thank you for defeating the Wizard.", "Automatic thank-you begins with the first approved message")
+	_expect(label.text == "Thank you for defeating the Wizard....", "Automatic thank-you preserves its authored period and adds three continuation dots to the non-final page")
 	_tap_dialogue_panel(panel)
 	await get_tree().process_frame
 	_expect(label.text == "Good luck on the rest of your journey." and closed[0] == 0, "One mobile panel tap advances exactly one thank-you message without ACT")

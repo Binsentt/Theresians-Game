@@ -10,6 +10,7 @@ const COMPONENT_NAME := "TeacherTaskInteraction"
 const TARGET_SENSOR_WORLD_SIZE := Vector2(72.0, 40.0)
 
 var _active: bool = false
+var _scene_exiting: bool = false
 
 
 static func install_for_scene(
@@ -54,6 +55,7 @@ static func install_for_scene(
 
 
 func _exit_tree() -> void:
+	_scene_exiting = true
 	# Scene changes can free the adapter while the awaited dialogue coroutine is
 	# still suspended. Release the mode frame and guard so exploration cannot be
 	# left blocked by a stale Teacher interaction.
@@ -97,7 +99,10 @@ func _run_teacher_dialogue() -> void:
 		_finish_interaction()
 		return
 	await quest_ui.play_teacher_dialogue()
-	_finish_interaction()
+	# _exit_tree already releases this interaction's mode when navigation
+	# interrupts the dialogue. Do not pop a newer scene's DIALOGUE mode later.
+	if not _scene_exiting and is_inside_tree():
+		_finish_interaction()
 
 
 func _finish_interaction() -> void:

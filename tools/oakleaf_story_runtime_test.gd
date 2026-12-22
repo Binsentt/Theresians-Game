@@ -218,7 +218,7 @@ func _verify_boss_and_return_teacher() -> void:
 	_expect(GameState.city_of_knowledge_unlocked, "Teacher interaction unlocks the City of Knowledge")
 	_expect(not GameState.oakleaf_return_to_teacher, "Teacher return flag is consumed exactly once")
 	_expect(GameState.current_task_index == GameState.CITY_OF_KNOWLEDGE_TASK_INDEX, "Teacher return advances to the City objective")
-	_expect(GameState.get_current_quest_text() == "Go to the City of Knowledge / School", "current quest becomes Go to City of Knowledge")
+	_expect(GameState.get_current_quest_text() == "Go to the City of Knowledge School.", "current quest becomes the canonical City of Knowledge School objective")
 	_expect(GameState.total_quests_completed == 4, "Teacher return counts once as Task 4")
 	_expect(_count_event_title("Task 4 Complete") == 1, "Task 4 completion is emitted once after Teacher interaction")
 	var duplicate_return := GameState.complete_oakleaf_teacher_return()
@@ -391,10 +391,19 @@ func _verify_notification_and_dialogue_placement() -> void:
 		manager.queue_free()
 
 	var quest_ui_source := FileAccess.get_file_as_string("res://world/QuestUI.gd")
-	_expect(quest_ui_source.contains("dialogue_panel.anchor_top = 1.0") and quest_ui_source.contains("dialogue_panel.anchor_bottom = 1.0"), "shared Teacher/NPC dialogue panel is bottom-anchored")
-	_expect(quest_ui_source.contains("dialogue_panel.offset_bottom = -40.0"), "shared story dialogue keeps a bottom screen margin")
+	_expect(
+		quest_ui_source.contains("dialogue_panel.anchor_left = 0.055")
+		and quest_ui_source.contains("dialogue_panel.anchor_top = 0.675")
+		and quest_ui_source.contains("dialogue_panel.anchor_right = 0.725")
+		and quest_ui_source.contains("dialogue_panel.anchor_bottom = 0.875"),
+		"shared Teacher/NPC dialogue keeps the approved compact lower-left placement and safe bottom margin"
+	)
 	var notification_source := FileAccess.get_file_as_string("res://scripts/quest_notification_manager.gd")
-	_expect(notification_source.contains('"bottom" if is_trigger else "top"'), "Teacher task/story trigger remains bottom-center while objective/completion toasts remain top")
+	_expect(
+		notification_source.contains('var placement := "bottom" if is_trigger else ("top" if kind == "system" else "below_quest")')
+		and notification_source.contains("func _quest_notification_top()"),
+		"task-trigger notices stay at the bottom, system notices at the top, and completion notices below the Current Quest"
+	)
 	var encounter_source := FileAccess.get_file_as_string("res://scripts/oakleaf_battle_encounter.gd")
 	_expect(encounter_source.contains("Boss Bandit") and encounter_source.contains("begin_dialogue"), "Boss victory uses actual shared bottom dialogue before disappearing")
 

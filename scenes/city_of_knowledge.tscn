@@ -1177,23 +1177,23 @@ position = Vector2(128, 508)
 position = Vector2(1176, 86)
 
 [node name="Bandits" parent="." unique_id=8116170 instance=ExtResource("26_gdmg8")]
-position = Vector2(114, 487)
+position = Vector2(273, 267)
 initial_facing_animation = "right"
 
 [node name="Bandits2" parent="." unique_id=1760417206 instance=ExtResource("26_gdmg8")]
-position = Vector2(171, 463)
+position = Vector2(179, 382)
 initial_facing_animation = "left"
 
 [node name="Bandits3" parent="." unique_id=1038880827 instance=ExtResource("26_gdmg8")]
-position = Vector2(84, 425)
+position = Vector2(131, 319)
 initial_facing_animation = "right"
 
 [node name="Bandits4" parent="." unique_id=334121162 instance=ExtResource("26_gdmg8")]
-position = Vector2(265, 325)
+position = Vector2(136, 84)
 initial_facing_animation = "up"
 
 [node name="Bandits5" parent="." unique_id=1613646875 instance=ExtResource("26_gdmg8")]
-position = Vector2(327, 237)
+position = Vector2(243, 43)
 
 [node name="City-of-knowlwedge-to-PineHill" parent="." unique_id=1162980262 instance=ExtResource("27_053uc")]
 position = Vector2(128, 534)
