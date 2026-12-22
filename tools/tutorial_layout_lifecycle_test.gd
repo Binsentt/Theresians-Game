@@ -3,6 +3,9 @@ extends "res://tools/map_ui_presentation_test.gd"
 var tutorial_observations: Array[Dictionary] = []
 
 func _run() -> void:
+	# Tutorial layout/lifecycle assertions do not validate ambient music. Stop
+	# the shared autoload before world transitions so no MP3 survives test exit.
+	await _release_test_music()
 	print("TUTORIAL_STAGE=START")
 	# Remove live transports before opening gameplay with isolated fixture state.
 	for autoload_name in ["RemoteSync", "QuestionProvider"]:
@@ -29,6 +32,7 @@ func _run() -> void:
 		print("TUTORIAL_STAGE=WORLD_DIALOGUE_BEGIN role=" + role)
 		await _world_dialogue(role)
 		print("TUTORIAL_STAGE=WORLD_DIALOGUE_END role=" + role)
+	_expect(await _wait_for_notifications_idle(8.0), "Quest notification timers complete before tutorial test shutdown")
 	var failed := checks.filter(func(check: Dictionary) -> bool: return not check.passed).size()
 	var result := {"passed":checks.size() - failed, "failed":failed, "checks":checks,
 		"tutorial":tutorial_observations, "world":observed, "pointer_events":pointer_events,
@@ -37,6 +41,7 @@ func _run() -> void:
 	output.store_string(JSON.stringify(result, "\t") + "\n")
 	output.close()
 	print("TUTORIAL_LAYOUT_LIFECYCLE_TEST " + JSON.stringify({"passed":checks.size() - failed, "failed":failed}))
+	await _release_test_music()
 	get_tree().quit(1 if failed else 0)
 
 func _tutorial_layout_at(dimensions: Vector2i) -> void:

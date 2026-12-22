@@ -6,6 +6,8 @@ const VIEWPORTS := [Vector2i(1134, 509), Vector2i(1215, 545), Vector2i(1280, 720
 var _ui_run_id := ""
 
 func _run() -> void:
+	# UI presentation checks do not depend on the ambient music scene watcher.
+	await _release_test_music()
 	_ui_run_id = "%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	for autoload_name in ["QuestionProvider"]:
 		get_node("/root/" + autoload_name).free()
@@ -23,6 +25,7 @@ func _run() -> void:
 	for role in ["Tutorial", "Civilian", "Teacher", "Bandit"]:
 		await _world_dialogue(role)
 	await _timeout_presentation()
+	_expect(await _wait_for_notifications_idle(8.0), "Quest notification timers complete before UI test shutdown")
 	var failed := checks.filter(func(c: Dictionary) -> bool: return not c.passed).size()
 	var output_path := "user://qa_test_artifacts/map-ui-presentation-%s.json" % _ui_run_id
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_path).get_base_dir())
@@ -37,7 +40,26 @@ func _run() -> void:
 	out.close()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(state.fixture_path))
 	print("MAP_UI_PRESENTATION_TEST " + JSON.stringify({"passed": checks.size() - failed, "failed": failed}))
+	await _release_test_music()
 	get_tree().quit(1 if failed else 0)
+
+
+func _release_test_music() -> void:
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager == null:
+		return
+	music_manager.set_process(false)
+	if music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+	var player := music_manager.get_node_or_null("BackgroundMusicPlayer") as AudioStreamPlayer
+	if player != null and player.playing:
+		player.stop()
+	if player != null:
+		player.stream = null
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# Allow the audio server to release its playback reference after stop().
+	await get_tree().create_timer(0.25).timeout
 
 func _resize_window(dimensions: Vector2i) -> bool:
 	get_window().size = dimensions
@@ -155,6 +177,22 @@ func _world_dialogue(role: String) -> void:
 	if role == "Civilian":
 		await _tap(scene)
 		_expect(not panel.visible and not state.battle_active, "Civilian final deliberate close remains one interaction")
+	elif role == "Teacher" or role == "Bandit":
+		# Exercise the real scene-exit cancellation path while each interaction is
+		# awaiting dialogue. This must clear dialogue state without completing a
+		# quest or starting a battle as a side effect of leaving the world.
+		var task_index_before_exit: int = int(state.current_task_index)
+		var previous_world: Node = scene
+		var change_result: int = get_tree().change_scene_to_file(OAK)
+		_expect(change_result == OK, role + " interrupted dialogue test can leave the world")
+		if change_result == OK:
+			await get_tree().scene_changed
+			await _frames(3)
+			_expect(not is_instance_valid(previous_world), role + " interrupted dialogue releases the previous world")
+			_expect(state.get_mode() == state.GameMode.EXPLORATION and not state.battle_active,
+				role + " interrupted dialogue restores exploration without starting a battle")
+			_expect(state.current_task_index == task_index_before_exit,
+				role + " interrupted dialogue does not advance the quest")
 
 func _timeout_presentation() -> void:
 	state.start_new_game(PROFILE, false)

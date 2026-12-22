@@ -245,12 +245,27 @@ func _finish() -> void:
 			DirAccess.remove_absolute(absolute_directory)
 	if not _previous_save_directory.is_empty():
 		GameState.set("_save_directory", _previous_save_directory)
-	# The test loads the real world, which starts background music. Complete
-	# the normal fade-out before quitting so Godot can release MP3 playback.
-	if MusicManager != null:
-		await MusicManager.stop_music()
-	await get_tree().process_frame
+	# This transition regression does not validate audio. Stop the scene watcher
+	# and release its MP3 playback before exiting the isolated test process.
+	await _release_test_music()
 	get_tree().call_deferred("quit", 0 if _failures.is_empty() else 1)
+
+
+func _release_test_music() -> void:
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager == null:
+		return
+	music_manager.set_process(false)
+	if music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+	var player := music_manager.get_node_or_null("BackgroundMusicPlayer") as AudioStreamPlayer
+	if player != null and player.playing:
+		player.stop()
+	if player != null:
+		player.stream = null
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().create_timer(0.25).timeout
 
 
 func _check(condition: bool, message: String) -> void:

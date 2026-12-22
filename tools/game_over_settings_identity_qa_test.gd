@@ -22,6 +22,9 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	# This regression exercises UI and save behavior, not background audio.
+	# Keep scene transitions from owning a looped MP3 through process shutdown.
+	await _release_test_music()
 	if not HttpApi.is_local_qa_profile_active():
 		push_error("Game Over QA refused to run without local-only startup selected before autoload initialization.")
 		get_tree().quit(1)
@@ -555,4 +558,25 @@ func _finish() -> void:
 		for failure in _failures:
 			push_error(failure)
 	await get_tree().create_timer(20.0).timeout
+	await _release_test_music()
 	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
+func _release_test_music() -> void:
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager == null:
+		return
+	# Stop the scene watcher before releasing the player so a scene change
+	# cannot start another track during test shutdown.
+	music_manager.set_process(false)
+	if music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+	var player := music_manager.get_node_or_null("BackgroundMusicPlayer") as AudioStreamPlayer
+	if player != null and player.playing:
+		player.stop()
+	if player != null:
+		player.stream = null
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# Allow the audio server to release its playback reference after stop().
+	await get_tree().create_timer(0.25).timeout

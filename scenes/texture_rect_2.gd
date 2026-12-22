@@ -54,6 +54,7 @@ var _step_transitioning := false
 var _sanitizing_id := false
 var _play_transitioning := false
 var _playtime_request_pending := false
+var _playtime_feedback_timer: Timer
 var _canonical_identity_locked := false
 var _canonical_student_name := ""
 var _canonical_grade := ""
@@ -151,6 +152,11 @@ func _on_next_pressed() -> void:
 	_sync_form_to_registration()
 	_hide_validation()
 	_open_new_game_world_map()
+
+
+func _exit_tree() -> void:
+	_playtime_request_pending = false
+	_cancel_playtime_feedback_timer()
 
 
 func _on_new_game_map_cancelled() -> void:
@@ -661,6 +667,7 @@ func _on_start_pressed(world_key: String, world_scene_path: String) -> void:
 		"section": String(registration.get("section", ""))
 	})
 	_playtime_request_pending = false
+	_cancel_playtime_feedback_timer()
 	if OS.is_debug_build():
 		print("NEW GAME PLAY RESULT: status=%d ok=%s can_play=%s should_block=%s" % [
 			int(playtimeResult.get("status", 0)),
@@ -880,12 +887,28 @@ func _hide_validation() -> void:
 func _show_playtime_connecting_status_after_delay() -> void:
 	if not is_inside_tree():
 		return
-	var scene_tree := get_tree()
-	if scene_tree == null:
+	if is_instance_valid(_playtime_feedback_timer):
 		return
-	await scene_tree.create_timer(SLOW_PLAYTIME_REQUEST_FEEDBACK_DELAY_SECONDS).timeout
+	_playtime_feedback_timer = Timer.new()
+	_playtime_feedback_timer.name = "PlaytimeFeedbackTimer"
+	_playtime_feedback_timer.one_shot = true
+	_playtime_feedback_timer.wait_time = SLOW_PLAYTIME_REQUEST_FEEDBACK_DELAY_SECONDS
+	_playtime_feedback_timer.timeout.connect(_on_playtime_feedback_timer_timeout, CONNECT_ONE_SHOT)
+	add_child(_playtime_feedback_timer)
+	_playtime_feedback_timer.start()
+
+
+func _on_playtime_feedback_timer_timeout() -> void:
+	_cancel_playtime_feedback_timer()
 	if _playtime_request_pending and is_inside_tree():
 		_show_validation("Connecting...")
+
+
+func _cancel_playtime_feedback_timer() -> void:
+	if is_instance_valid(_playtime_feedback_timer):
+		_playtime_feedback_timer.stop()
+		_playtime_feedback_timer.queue_free()
+	_playtime_feedback_timer = null
 
 func _on_name_input_changed(new_text: String) -> void:
 	if _canonical_identity_locked:

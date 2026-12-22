@@ -89,11 +89,21 @@ func play_track(track_key: String) -> void:
 func stop_music() -> void:
 	_transition_id += 1
 	var transition_id: int = _transition_id
-	_fade_out_and_stop(transition_id)
+	# Propagate completion to callers that need an orderly teardown. Existing
+	# scene-routing callers may still invoke this fire-and-forget; tests and
+	# shutdown paths can now await the stream/player cleanup safely.
+	await _fade_out_and_stop(transition_id)
 
 func _switch_to_track(track_key: String, transition_id: int) -> void:
-	if _fade_tween != null:
-		_fade_tween.kill()
+	# Never kill a tween while a transition coroutine is awaiting its finished
+	# signal. Killing it leaves that coroutine suspended with its stream/player
+	# references alive. Let the current short fade finish; only the newest
+	# transition token is allowed to continue afterward.
+	var prior_tween := _fade_tween
+	if prior_tween != null and prior_tween.is_running():
+		await prior_tween.finished
+		if transition_id != _transition_id:
+			return
 
 	if _player.playing:
 		_fade_tween = create_tween()
@@ -117,8 +127,11 @@ func _switch_to_track(track_key: String, transition_id: int) -> void:
 	_fade_tween.tween_property(_player, "volume_db", _get_target_volume_db(track_key), FADE_DURATION)
 
 func _fade_out_and_stop(transition_id: int) -> void:
-	if _fade_tween != null:
-		_fade_tween.kill()
+	var prior_tween := _fade_tween
+	if prior_tween != null and prior_tween.is_running():
+		await prior_tween.finished
+		if transition_id != _transition_id:
+			return
 
 	if not _player.playing:
 		_current_track_key = ""

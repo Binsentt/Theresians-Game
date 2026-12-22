@@ -80,7 +80,25 @@ func _run() -> void:
 		"live_network_calls": evidence.live_network_calls,
 		"production_writes": evidence.production_writes,
 	}))
+	await _release_test_music()
 	get_tree().quit(1 if failed else 0)
+
+
+func _release_test_music() -> void:
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager == null:
+		return
+	music_manager.set_process(false)
+	if music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+	var player := music_manager.get_node_or_null("BackgroundMusicPlayer") as AudioStreamPlayer
+	if player != null and player.playing:
+		player.stop()
+	if player != null:
+		player.stream = null
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().create_timer(0.25).timeout
 
 
 func _test_wizard_objective_and_location() -> void:

@@ -26,6 +26,22 @@ func _expect(passed: bool, label: String) -> void:
 	checks.append({"name": label, "passed": passed})
 	print(("PASS " if passed else "FAIL ") + label)
 
+
+func _wait_for_notifications_idle(timeout_seconds: float) -> bool:
+	var manager := get_node_or_null("/root/QuestNotificationManager")
+	if manager == null:
+		return true
+	var deadline := Time.get_ticks_msec() + int(timeout_seconds * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if String(manager.call("get_active_notification_key")) == "" \
+				and int(manager.call("get_pending_notification_count")) == 0:
+			await get_tree().process_frame
+			if String(manager.call("get_active_notification_key")) == "" \
+					and int(manager.call("get_pending_notification_count")) == 0:
+				return true
+		await get_tree().process_frame
+	return false
+
 func _run() -> void:
 	# The canonical project is used, with network observers replaced only in this
 	# test process and the existing fixture subclass directing saves to one file.
@@ -126,6 +142,7 @@ func _run() -> void:
 			if captured.payload.has(credential_key):
 				captured.payload[credential_key] = "[isolated test lease]"
 		captured_requests.append(captured)
+	_expect(await _wait_for_notifications_idle(60.0), "Quest notification queue drains before original-flow test shutdown")
 	sync.free()
 	http.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(pending_path))
@@ -147,7 +164,14 @@ func _run() -> void:
 	file.store_string(JSON.stringify(result, "\t"))
 	file.close()
 	print("ORIGINAL_FLOW_INGESTION_TEST " + JSON.stringify({"passed": checks.size() - failed, "failed": failed}))
-	await get_tree().create_timer(1.0).timeout
+	var report_drain_timer := Timer.new()
+	report_drain_timer.one_shot = true
+	report_drain_timer.wait_time = 1.0
+	add_child(report_drain_timer)
+	report_drain_timer.start()
+	await report_drain_timer.timeout
+	report_drain_timer.queue_free()
+	await get_tree().process_frame
 	get_tree().quit(0 if failed == 0 else 1)
 
 

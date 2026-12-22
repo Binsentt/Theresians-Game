@@ -17,7 +17,7 @@ func request_post(path: String, payload: Dictionary, _timeout_ms: int = -1) -> D
 	if path == "/api/playtime/start":
 		start_request_count += 1
 		last_start_payload = payload.duplicate(true)
-		await get_tree().create_timer(0.12).timeout
+		await _wait_before_response(0.12)
 		if not respond_with_lease:
 			return {
 				"ok": false,
@@ -56,7 +56,7 @@ func request_get(path: String, _params: Dictionary = {}, _timeout_ms: int = -1) 
 	if path.begins_with("/api/game/profile/check/"):
 		profile_request_count += 1
 		last_profile_request_path = path
-		await get_tree().create_timer(0.05).timeout
+		await _wait_before_response(0.05)
 		return {
 			"ok": true,
 			"status": 200,
@@ -73,3 +73,14 @@ func request_get(path: String, _params: Dictionary = {}, _timeout_ms: int = -1) 
 			},
 		}
 	return {"ok": false, "status": 404, "body": {"error": "Unexpected test request."}}
+
+
+func _wait_before_response(seconds: float) -> void:
+	var response_timer := Timer.new()
+	response_timer.one_shot = true
+	response_timer.wait_time = seconds
+	add_child(response_timer)
+	response_timer.start()
+	await response_timer.timeout
+	response_timer.queue_free()
+	await get_tree().process_frame
