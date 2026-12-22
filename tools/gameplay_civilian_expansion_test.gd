@@ -107,6 +107,13 @@ func _run() -> void:
 		_expect(baseline.size() == MAP_CASES.size(), "Pre-edit baseline contains exactly the three canonical outdoor maps")
 	await _oakleaf_dialogue()
 	await _physics_collision_fixtures()
+	# Stop the shared track before closing the short-lived multi-map runner.
+	# Keeping an MP3 playback alive until process shutdown leaks audio objects in
+	# Godot's ObjectDB report even though every gameplay assertion has completed.
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager != null and music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+		await get_tree().create_timer(0.3).timeout
 	var failed := 0
 	for check in checks:
 		if not bool(check.passed):
@@ -430,9 +437,21 @@ func _oakleaf_dialogue() -> void:
 				_expect(not expected_text.is_empty() and String(scene.get_node("CanvasLayer/DialoguePanel/DialogueLabel").text) == expected_text, label + " displays the exact actor-authored source text")
 				_expect(_button(scene).is_visible_in_tree() and not _button(scene, "up").is_visible_in_tree(), label + " dialogue retains ACT and hides movement")
 				var dialogue_panel := scene.get_node("CanvasLayer/DialoguePanel") as Control
-				var center := dialogue_panel.get_global_rect().get_center()
+				var dialogue_rect := dialogue_panel.get_global_rect()
 				var viewport_size := dialogue_panel.get_viewport_rect().size
-				_expect(absf(center.x - viewport_size.x * 0.5) < 2.0 and absf(viewport_size.y - dialogue_panel.get_global_rect().end.y - 40.0) < 1.5, label + " retains the authorized bottom-center dialogue placement")
+				var act_button := _button(scene)
+				_expect(
+					absf(dialogue_rect.position.x / viewport_size.x - 0.055) <= 0.01
+						and absf(dialogue_rect.end.x / viewport_size.x - 0.725) <= 0.01
+						and absf(dialogue_rect.size.y / viewport_size.y - 0.20) <= 0.02,
+					label + " retains the owner-approved compact lower-left dialogue frame"
+				)
+				_expect(
+					act_button.is_visible_in_tree()
+						and not dialogue_rect.intersects(act_button.get_global_rect())
+						and dialogue_rect.end.x <= act_button.get_global_rect().position.x - viewport_size.x * 0.04,
+					label + " keeps the real ACT control visible with a clear non-overlapping gap"
+				)
 				if actor is CharacterBody2D:
 					actor.set_physics_process(true)
 					var before := actor.global_position

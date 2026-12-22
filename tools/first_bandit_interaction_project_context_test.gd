@@ -68,15 +68,16 @@ func _run() -> void:
 	var panel := oakleaf.get_node_or_null("CanvasLayer/Panel") if oakleaf != null else null
 	var dialogue_panel := oakleaf.get_node_or_null("CanvasLayer/DialoguePanel") as CanvasItem if oakleaf != null else null
 	var dialogue_label := oakleaf.get_node_or_null("CanvasLayer/DialoguePanel/DialogueLabel") as Label if oakleaf != null else null
-	var dialogue_nameplate := oakleaf.get_node_or_null("CanvasLayer/DialogueNameplate") as Label if oakleaf != null else null
+	var dialogue_nameplate := oakleaf.get_node_or_null("CanvasLayer/DialogueNameplate") as PanelContainer if oakleaf != null else null
+	var dialogue_speaker_label := dialogue_nameplate.get_node_or_null("SpeakerNameLabel") as Label if dialogue_nameplate != null else null
 	var player := get_tree().get_first_node_in_group("player_character") as Node2D
 	_assert(trigger != null, "Oakleaf exposes the First Bandit interaction area")
 	_assert(adapter != null, "Oakleaf exposes the First Bandit TaskDialogAdapter")
 	_assert(panel != null, "Oakleaf exposes the canonical CanvasLayer/Panel dialogue host")
 	_assert(dialogue_panel != null and dialogue_label != null, "Oakleaf exposes the shared First Bandit DialoguePanel and label")
-	_assert(dialogue_nameplate != null, "Oakleaf exposes the shared NPC nameplate")
+	_assert(dialogue_nameplate != null and dialogue_speaker_label != null, "Oakleaf exposes the shared panel and speaker label for the NPC nameplate")
 	_assert(player != null, "Oakleaf project context creates the player")
-	if trigger == null or adapter == null or panel == null or dialogue_panel == null or dialogue_label == null or dialogue_nameplate == null or player == null:
+	if trigger == null or adapter == null or panel == null or dialogue_panel == null or dialogue_label == null or dialogue_nameplate == null or dialogue_speaker_label == null or player == null:
 		await _finish()
 		return
 
@@ -95,7 +96,7 @@ func _run() -> void:
 	_assert(trigger.interact(), "First Bandit interaction is accepted once")
 	await _wait_frames(2)
 	_assert(dialogue_panel.visible and dialogue_label.visible, "First Bandit dialogue opens through the shared dialogue panel")
-	_assert(dialogue_nameplate.visible and dialogue_nameplate.text == "Bandit", "First Bandit dialogue displays its role-based name at the frame's upper left")
+	_assert(dialogue_nameplate.visible and dialogue_speaker_label.visible and dialogue_speaker_label.text == "Bandit", "First Bandit dialogue displays its role-based name at the frame's upper left")
 	_assert(dialogue_label.text == "You want to pass? Solve this first!", "First Bandit renders its existing opening dialogue line before battle")
 	_assert(not trigger.interact(), "A duplicate interaction is rejected while First Bandit dialogue is active")
 	await _advance_dialogue_once()
@@ -303,6 +304,7 @@ func _finish() -> void:
 	# playback object alive at process teardown.
 	if MusicManager != null:
 		await MusicManager.stop_music()
+		await get_tree().create_timer(0.3).timeout
 	await get_tree().process_frame
 	if _failures.is_empty():
 		print("FIRST_BANDIT_INTERACTION_PROJECT_CONTEXT_TEST PASSED")

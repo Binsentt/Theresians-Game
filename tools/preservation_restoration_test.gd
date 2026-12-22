@@ -22,8 +22,17 @@ func _ready() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	get_node("/root/RemoteSync").free()
-	get_node("/root/HttpApi").base_url = ""
+	# Preserve the process-wide service singletons used by gameplay scenes, but
+	# bind this fixture to local-only behavior so the test cannot contact a live
+	# service or leave an asynchronous sync coroutine behind at shutdown.
+	var http_api := get_node("/root/HttpApi")
+	http_api.set("base_url", "")
+	http_api.set("local_qa_only", true)
+	http_api.set("production_qa_mode", false)
+	http_api.process_mode = Node.PROCESS_MODE_DISABLED
+	var remote_sync := get_node("/root/RemoteSync")
+	remote_sync.call("enable_local_qa_mode")
+	remote_sync.process_mode = Node.PROCESS_MODE_DISABLED
 	state = get_node("/root/GameState")
 	state.set_script(load("res://tools/preservation_regression_state.gd"))
 	inputs = get_node("/root/InputManager")
@@ -39,6 +48,7 @@ func _run() -> void:
 	await _teacher()
 	await _npc_and_bandit()
 	await _city_and_maps()
+	_expect(await _wait_for_notifications_idle(8.0), "Quest notification timers finish before test shutdown")
 	var failed := 0
 	for check in checks:
 		if not check.passed:
@@ -49,7 +59,28 @@ func _run() -> void:
 	output.close()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(state.fixture_path))
 	print("PRESERVATION_RESTORATION_TEST " + JSON.stringify({"failed": failed, "passed": checks.size() - failed}))
-	get_tree().quit(0 if failed == 0 else 1)
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager != null and music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+		await get_tree().create_timer(0.3).timeout
+	await get_tree().process_frame
+	get_tree().call_deferred("quit", 0 if failed == 0 else 1)
+
+
+func _wait_for_notifications_idle(timeout_seconds: float) -> bool:
+	var manager := get_node_or_null("/root/QuestNotificationManager")
+	if manager == null:
+		return true
+	var deadline := Time.get_ticks_msec() + int(timeout_seconds * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if String(manager.call("get_active_notification_key")) == "" \
+				and int(manager.call("get_pending_notification_count")) == 0:
+			await get_tree().process_frame
+			if String(manager.call("get_active_notification_key")) == "" \
+					and int(manager.call("get_pending_notification_count")) == 0:
+				return true
+		await get_tree().process_frame
+	return false
 
 func _expect(condition: bool, label: String) -> void:
 	checks.append({"name": label, "passed": condition})
@@ -165,10 +196,10 @@ func _teacher() -> void:
 	_expect(ui.get_dialogue_line_index() == 1 and state.current_task_index == 1, "Teacher next held press advances only one line")
 	_touch(scene, false)
 	await _frames()
-	var saves_before: int = state.fixture_save_count
+	var checkpoint_saves_before: int = state.fixture_checkpoint_save_count
 	await _tap(scene)
 	_expect(not ui.is_dialogue_active() and state.current_task_index == 2, "Teacher final deliberate close advances correct task once")
-	_expect(state.fixture_save_count == saves_before + 1, "Teacher final close saves once")
+	_expect(state.fixture_checkpoint_save_count == checkpoint_saves_before + 1, "Teacher final close persists exactly one automatic checkpoint")
 	_expect(state.get_mode() == state.GameMode.EXPLORATION and _button(scene, "up").is_visible_in_tree(), "Teacher close restores exploration controls")
 	await _keyboard_dialogue(scene)
 	await _interact_edges(scene)
@@ -255,18 +286,25 @@ func _npc_and_bandit() -> void:
 		_expect(not ui.is_dialogue_active() and state.current_task_index == 2, npc_name + " final close preserves quest")
 		area._on_body_exited(player)
 	state.set_mode(state.GameMode.EXPLORATION)
+	# This offline regression models a server-authorized active session. The
+	# real lease remains enforced by the product; only this local fixture is
+	# granted authorization so it can exercise the actual battle continuation.
+	state.playtime_authorized = true
 	scene.get_node("Bandits/BanditTaskTrigger")._on_body_entered(player)
 	state.battle_started.connect(func(_enemy: Node): battle_count += 1)
-	_touch(scene, true)
+	inputs.set_mobile_interact_pressed(true)
 	await _frames(20)
 	_expect(ui.is_dialogue_active() and battle_count == 0, "First Bandit held opening press does not start battle")
-	_touch(scene, false)
+	inputs.set_mobile_interact_pressed(false)
 	await _frames()
-	_touch(scene, true)
-	await _frames(30)
+	inputs.set_mobile_interact_pressed(true)
+	var battle_deadline := Time.get_ticks_msec() + 5000
+	while battle_count == 0 and Time.get_ticks_msec() < battle_deadline:
+		await get_tree().process_frame
+		await get_tree().physics_frame
 	_expect(battle_count == 1 and state.current_task_index == 2, "First Bandit final close starts one battle without advancing quest")
 	_expect(not scene.get_node("MobileControls").visible, "Battle hides exploration controller")
-	_touch(scene, false)
+	inputs.set_mobile_interact_pressed(false)
 	var scope: Dictionary = state.get_encounter_question_scope()
 	_expect(scope.get("grade") == "Grade 1" and scope.get("difficulty") == "Easy" and not scope.has("topic"), "First Bandit Grade Difficulty and optional Topic preserved")
 	await _frames(15)

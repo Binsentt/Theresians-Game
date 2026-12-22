@@ -78,6 +78,13 @@ func _is_npc_sprite(sprite: AnimatedSprite2D) -> bool:
 			return true
 
 	var normalized_name := sprite.name.to_lower()
+	# House roots can be renamed to "Teacher-House" or "Wizard-House" in a
+	# world scene. They are AnimatedSprite2D instances too, but their own
+	# BuildingCollision is authoritative; treating their names as NPCs adds a
+	# second foot blocker across the approach and doorway.
+	var normalized_instance_name := normalized_name.replace("-", "_").replace(" ", "_")
+	if normalized_instance_name.ends_with("_house") or normalized_instance_name.contains("_house_"):
+		return false
 	for hint: String in NPC_NAME_HINTS:
 		if normalized_name.contains(hint):
 			return true

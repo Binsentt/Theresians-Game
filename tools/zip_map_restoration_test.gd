@@ -6,8 +6,16 @@ var observations: Dictionary = {}
 
 func _run() -> void:
 	# Test-only isolation: no account/backend/production or normal save writes.
-	get_node("/root/RemoteSync").free()
-	get_node("/root/HttpApi").free()
+	get_node("/root/RemoteSync").call("enable_local_qa_mode")
+	# Preserve the autoload instance identity. GameplayScene has a global HttpApi
+	# reference in _ready; freeing that object while loading a world can leave a
+	# dangling singleton reference and crash the native runner.
+	var http_api := get_node("/root/HttpApi")
+	http_api.set("base_url", "")
+	http_api.set("local_qa_only", true)
+	http_api.set("production_qa_mode", false)
+	http_api.process_mode = Node.PROCESS_MODE_DISABLED
+	get_node("/root/RemoteSync").process_mode = Node.PROCESS_MODE_DISABLED
 	state = get_node("/root/GameState")
 	state.set_script(load("res://tools/preservation_regression_state.gd"))
 	inputs = get_node("/root/InputManager")
@@ -30,7 +38,12 @@ func _run() -> void:
 	output.close()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(state.fixture_path))
 	print("ZIP_MAP_RESTORATION_TEST " + JSON.stringify({"passed": checks.size() - failed, "failed": failed}))
-	get_tree().quit(0 if failed == 0 else 1)
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager != null and music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+		await get_tree().create_timer(0.3).timeout
+	await get_tree().process_frame
+	get_tree().call_deferred("quit", 0 if failed == 0 else 1)
 
 func _map(path: String) -> void:
 	var scene := await _load(path)
@@ -142,15 +155,35 @@ func _presentation() -> void:
 		var panel := scene.get_node("CanvasLayer/DialoguePanel") as Control
 		state.push_mode(state.GameMode.DIALOGUE)
 		ui.begin_dialogue(["You are ready. Travel through the forest and reach the City of Knowledge.", "Reward: Forest Path unlocked"])
-		for window_size in [Vector2i(1215, 545), Vector2i(960, 540), Vector2i(844, 390)]:
+		for window_size in [
+			Vector2i(1280, 720),
+			Vector2i(1920, 1080),
+			Vector2i(2400, 1080),
+			Vector2i(1920, 1200),
+			Vector2i(2048, 1536),
+			Vector2i(2360, 1640),
+			Vector2i(2732, 2048),
+		]:
 			get_window().size = window_size
 			await _frames(6)
 			var rect := panel.get_global_rect()
 			var viewport := panel.get_viewport_rect().size
-			_expect(absf(rect.get_center().x - viewport.x * 0.5) < 1.0 and absf(viewport.y - rect.end.y - 40.0) < 1.5, path + " shared dialogue bottom-center at " + str(window_size))
-			_expect(not rect.intersects(_button(scene).get_global_rect()), path + " dialogue does not overlap ACT at " + str(window_size))
+			var act_rect := _button(scene).get_global_rect()
+			_expect(
+				absf(rect.position.x / viewport.x - 0.055) <= 0.01
+					and absf(rect.end.x / viewport.x - 0.725) <= 0.01
+					and absf(rect.position.y / viewport.y - 0.675) <= 0.02
+					and absf(rect.end.y / viewport.y - 0.875) <= 0.02,
+				path + " dialogue matches the approved compact lower-left placement at " + str(window_size)
+			)
+			_expect(
+				_button(scene).is_visible_in_tree()
+					and not rect.intersects(act_rect)
+					and rect.end.x <= act_rect.position.x - viewport.x * 0.04,
+				path + " dialogue leaves the visible ACT control a clear gap at " + str(window_size)
+			)
 			_expect(_button(scene).is_visible_in_tree() and not _button(scene, "up").is_visible_in_tree(), path + " existing dialogue control lifecycle unchanged")
-			observations[path + str(window_size)] = {"dialogue": str(rect), "viewport": str(viewport), "act": str(_button(scene).get_global_rect())}
+			observations[path + str(window_size)] = {"dialogue": str(rect), "viewport": str(viewport), "act": str(act_rect)}
 			await _capture(("oakleaf" if path == OAK else "teacher") + "-dialogue-" + str(window_size.x))
 		await _tap(scene)
 		_expect(ui.is_dialogue_active() and ui.get_dialogue_line_index() == 1, "One touch remains one dialogue line")
@@ -180,8 +213,11 @@ func _presentation() -> void:
 			await get_tree().process_frame
 		await _frames(2)
 		var duration: int = timing.finished - timing.started
+		var configured_duration := float(manager.get_script().get_script_constant_map().get("TASK_COMPLETE_DURATION", -1.0))
 		observations[path + ":completion_duration_ms"] = duration
-		_expect(not complete.visible and duration >= 2950 and duration < 3250, "Task Complete retains three-second automatic disappearance")
+		_expect(is_equal_approx(configured_duration, 3.0), "Task Complete retains its exact three-second configured duration")
+		_expect(not complete.visible and duration >= 2950 and duration <= 3500,
+			"Task Complete disappears after its three-second timer, allowing observed renderer scheduling delay")
 		manager.show_task_trigger("Task Trigger", "Existing trigger placement", "trigger-test-" + path)
 		await manager.notification_started
 		var trigger: Control = manager._task_trigger_panel

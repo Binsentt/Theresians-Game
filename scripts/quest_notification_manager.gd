@@ -279,7 +279,7 @@ func _show_event_panel(event: Dictionary) -> void:
 	var kind := String(event.get("kind", ""))
 	var is_trigger := kind == "task_trigger"
 	var is_completion := String(event.get("kind", "")) in ["task_completed", "quest_completed"]
-	var placement := "bottom" if is_trigger else "below_quest"
+	var placement := "bottom" if is_trigger else ("top" if kind == "system" else "below_quest")
 	_root_layer.layer = 2 if is_completion else 1
 	var target_panel: PanelContainer
 	var target_height: float

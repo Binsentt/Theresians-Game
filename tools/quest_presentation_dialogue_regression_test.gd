@@ -388,8 +388,8 @@ func _exercise_scene_contracts(_manager: Node) -> void:
     var greeting_source := _read_source("res://NPC/Npc/old_adult_women_Dialog.gd")
     var task_adapter_source := _read_source("res://scripts/task_dialogue_adapter.gd")
     _expect(
-        oak_leaf_source.count("[node name=\"DialoguePanel\" type=\"PanelContainer\" parent=\"CanvasLayer\"") == 1,
-        "Oak Leaf must contain exactly one shared DialoguePanel."
+        oak_leaf_source.count("[node name=\"DialoguePanel\" type=\"Panel\" parent=\"CanvasLayer\"") == 1,
+        "Oak Leaf must contain exactly one shared Panel-based DialoguePanel."
     )
     _expect(
         not oak_leaf_source.contains("TeacherTriggerPortrait"),
@@ -397,8 +397,8 @@ func _exercise_scene_contracts(_manager: Node) -> void:
     )
     _expect(
         oak_leaf_source.contains("[node name=\"QuestText\" type=\"Label\" parent=\"CanvasLayer/Panel\"")
-            and oak_leaf_source.contains("[node name=\"DialoguePanel\" type=\"PanelContainer\" parent=\"CanvasLayer\""),
-        "The legacy QuestUI bridge and one DialoguePanel must remain separate."
+            and oak_leaf_source.contains("[node name=\"DialoguePanel\" type=\"Panel\" parent=\"CanvasLayer\""),
+        "The legacy Panel-based QuestUI bridge and one DialoguePanel must remain separate."
     )
 
     var hud_source := _read_source("res://ui/game_hud.tscn")

@@ -14,10 +14,17 @@ var observations: Array[Dictionary] = []
 
 
 func _run() -> void:
-	for autoload_name in ["RemoteSync", "HttpApi", "QuestionProvider"]:
+	for autoload_name in ["QuestionProvider"]:
 		var live_node := get_node_or_null("/root/" + autoload_name)
 		if live_node != null:
 			live_node.free()
+	# Keep HttpApi's autoload object alive because gameplay scenes reference it
+	# by singleton name. Its local-only configuration blocks all live requests.
+	var http_api := get_node("/root/HttpApi")
+	http_api.set("base_url", "")
+	http_api.set("local_qa_only", true)
+	http_api.set("production_qa_mode", false)
+	get_node("/root/RemoteSync").call("enable_local_qa_mode")
 	state = get_node("/root/GameState")
 	state.set_script(load("res://tools/preservation_regression_state.gd"))
 	inputs = get_node("/root/InputManager")
@@ -36,6 +43,7 @@ func _run() -> void:
 		await _npc_proximity(npc_case)
 	for selected_gender in ["male", "female"]:
 		await _actual_bandit(selected_gender)
+	_expect(await _wait_for_notifications_idle(15.0), "Quest notification timers finish before test shutdown")
 	var failed := 0
 	for check in checks:
 		if not bool(check.passed):
@@ -48,7 +56,14 @@ func _run() -> void:
 	# Only the new fixture created by this isolated test process is removed.
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(state.fixture_path))
 	print("ORIGINAL_INTERACTION_REGRESSION_TEST " + JSON.stringify({"failed": failed, "passed": checks.size() - failed}))
-	get_tree().quit(0 if failed == 0 else 1)
+	# Let the awaited _run coroutine return and queued scene teardown finish before
+	# the process exits; immediate quit leaves its GDScriptFunctionState in ObjectDB.
+	var music_manager := get_node_or_null("/root/MusicManager")
+	if music_manager != null and music_manager.has_method("stop_music"):
+		await music_manager.stop_music()
+		await get_tree().create_timer(0.3).timeout
+	await get_tree().process_frame
+	get_tree().call_deferred("quit", 0 if failed == 0 else 1)
 
 
 func _npc_proximity(npc_case: Dictionary) -> void:
@@ -141,6 +156,9 @@ func _actual_bandit(selected_gender: String) -> void:
 	state.complete_tutorial_activity()
 	state.current_task_index = 2
 	state.current_quest = String(state.tasks[2].quest_text)
+	# This fixture represents an already-authorized synthetic session. Keep the
+	# production playtime gate enabled and satisfy it only for this local test.
+	state.playtime_authorized = true
 	var scene := await _load(OAK)
 	await _controls(scene)
 	var player := get_tree().get_first_node_in_group("player_character") as Node2D
@@ -160,7 +178,12 @@ func _actual_bandit(selected_gender: String) -> void:
 	_expect(bool(ui.call("is_dialogue_active")) and not state.battle_active, selected_gender + ": ACT first opens Bandit dialogue")
 	_check_dialogue_placement(scene, selected_gender + " Bandit")
 	await _tap(scene)
-	await _frames(8)
+	# The final ACT close begins the asynchronous battle transition. Wait for the
+	# authoritative state change instead of assuming it completes in eight frames.
+	var battle_deadline := Time.get_ticks_msec() + 5000
+	while not is_instance_valid(state.get_current_battle_enemy()) and Time.get_ticks_msec() < battle_deadline:
+		await get_tree().process_frame
+		await get_tree().physics_frame
 	var battle: Node = state.get_current_battle_enemy()
 	_expect(is_instance_valid(battle), selected_gender + ": final dialogue ACT starts actual battle")
 	if not is_instance_valid(battle):
@@ -178,8 +201,8 @@ func _actual_bandit(selected_gender: String) -> void:
 	for answer_index in 3:
 		battle.call("answer_selected", 0)
 	battle.call("answer_selected", 0)
-	var timeout := get_tree().create_timer(4.0)
-	while outcomes.is_empty() and timeout.time_left > 0.0:
+	var timeout_deadline := Time.get_ticks_msec() + 4000
+	while outcomes.is_empty() and Time.get_ticks_msec() < timeout_deadline:
 		await get_tree().process_frame
 	await _frames(4)
 	_expect(outcomes == [true] and signal_count[0] == 1, selected_gender + ": real correct answers and duplicate click complete once after terminal effect")
@@ -194,11 +217,49 @@ func _await_actual_battle_finished(battle: Node, outcomes: Array[bool]) -> void:
 	outcomes.append(won)
 
 
+func _wait_for_notifications_idle(timeout_seconds: float) -> bool:
+	var manager := get_node_or_null("/root/QuestNotificationManager")
+	if manager == null:
+		return true
+	var deadline := Time.get_ticks_msec() + int(timeout_seconds * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if String(manager.call("get_active_notification_key")) == "" \
+				and int(manager.call("get_pending_notification_count")) == 0:
+			await get_tree().process_frame
+			if String(manager.call("get_active_notification_key")) == "" \
+					and int(manager.call("get_pending_notification_count")) == 0:
+				return true
+		await get_tree().process_frame
+	var active_key := String(manager.call("get_active_notification_key"))
+	var pending_count := int(manager.call("get_pending_notification_count"))
+	print("QUEST_NOTIFICATION_DRAIN_TIMEOUT " + JSON.stringify({
+		"active_key": active_key,
+		"pending": pending_count,
+		"mode": state.get_mode(),
+	}))
+	return false
+
+
 func _check_dialogue_placement(scene: Node, label: String) -> void:
 	var panel := scene.get_node_or_null("CanvasLayer/DialoguePanel") as Control
 	_expect(panel != null, label + ": existing shared dialogue panel exists")
 	if panel != null:
-		_expect(is_equal_approx(panel.anchor_top, 1.0) and is_equal_approx(panel.anchor_bottom, 1.0) and absf(panel.get_viewport_rect().size.y - panel.get_global_rect().end.y - 40.0) < 1.5, label + ": authorized dialogue bottom-center placement is retained")
+		var viewport_size := panel.get_viewport_rect().size
+		var panel_rect := panel.get_global_rect()
+		var action_button := _button(scene)
+		_expect(
+			absf(panel_rect.position.x / viewport_size.x - 0.055) <= 0.01
+				and absf(panel_rect.end.x / viewport_size.x - 0.725) <= 0.01
+				and absf(panel_rect.position.y / viewport_size.y - 0.675) <= 0.02
+				and absf(panel_rect.end.y / viewport_size.y - 0.875) <= 0.02,
+			label + ": owner-approved compact lower-left dialogue frame is retained"
+		)
+		_expect(
+			action_button.is_visible_in_tree()
+				and not panel_rect.intersects(action_button.get_global_rect())
+				and panel_rect.end.x <= action_button.get_global_rect().position.x - viewport_size.x * 0.04,
+			label + ": ACT stays visible with a clear non-overlapping gap"
+		)
 
 
 func _physics_frames(count: int) -> void:
