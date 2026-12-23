@@ -48,6 +48,20 @@ cleanup_test() {
   echo "SYNTHETIC_TEMP_CLEANUP=PASS"
   exit "$original_status"
 }
+classify_codesign_failure() {
+  local log_path="$1"
+  if grep -Eiq 'User interaction is not allowed|errSecAuthFailed|errSecInternalComponent|CSSMERR_CSP_NO_USER_INTERACTION' "$log_path"; then
+    echo "KEYCHAIN_PRIVATE_KEY_ACCESS"
+  elif grep -Eiq 'no identity found|could not find identity|identity.*not found|specified item could not be found' "$log_path"; then
+    echo "SIGNING_IDENTITY_LOOKUP"
+  elif grep -Eiq 'CSSMERR_TP_NOT_TRUSTED|not trusted|certificate trust' "$log_path"; then
+    echo "CERTIFICATE_TRUST"
+  elif grep -Eiq 'resource fork|Finder information|bundle format|detritus' "$log_path"; then
+    echo "SIGNABLE_FIXTURE_FORMAT"
+  else
+    echo "UNCLASSIFIED_CODESIGN_FAILURE"
+  fi
+}
 trap cleanup_test EXIT
 
 # Use only generated, disposable code-signing identities and test passwords.
@@ -172,7 +186,7 @@ SYNTHETIC_C
     :
   else
     command_status=$?
-    echo "SYNTHETIC_CODESIGN_SIGN=FAIL error_code=CODESIGN_COMMAND_FAILED exit_code=$command_status"
+    echo "SYNTHETIC_CODESIGN_SIGN=FAIL error_code=$(classify_codesign_failure "$tmp/$mode-codesign-sign.log") exit_code=$command_status"
     echo "RESULT=SYNTHETIC_CODESIGN_SMOKE_FAILED"
     exit 1
   fi
@@ -181,7 +195,7 @@ SYNTHETIC_C
     :
   else
     command_status=$?
-    echo "SYNTHETIC_CODESIGN_VERIFY=FAIL error_code=CODESIGN_VERIFY_FAILED exit_code=$command_status"
+    echo "SYNTHETIC_CODESIGN_VERIFY=FAIL error_code=$(classify_codesign_failure "$tmp/$mode-codesign-verify.log") exit_code=$command_status"
     echo "RESULT=SYNTHETIC_CODESIGN_SMOKE_FAILED"
     exit 1
   fi
