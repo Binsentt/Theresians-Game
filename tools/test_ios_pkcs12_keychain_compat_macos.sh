@@ -166,11 +166,22 @@ SYNTHETIC_C
     echo "RESULT=SYNTHETIC_CODESIGN_FIXTURE_BUILD_FAILED"
     exit 1
   fi
-  if ! /usr/bin/codesign --force --sign "$expected_identity" \
+  if /usr/bin/codesign --force --sign "$expected_identity" \
        --keychain "$active_keychain" --timestamp=none "$tmp/$mode-smoke" \
-       >/dev/null 2>&1 ||
-     ! /usr/bin/codesign --verify --strict --verbose=0 "$tmp/$mode-smoke" \
-       >/dev/null 2>&1; then
+       >"$tmp/$mode-codesign-sign.log" 2>&1; then
+    :
+  else
+    command_status=$?
+    echo "SYNTHETIC_CODESIGN_SIGN=FAIL error_code=CODESIGN_COMMAND_FAILED exit_code=$command_status"
+    echo "RESULT=SYNTHETIC_CODESIGN_SMOKE_FAILED"
+    exit 1
+  fi
+  if /usr/bin/codesign --verify --strict --verbose=0 "$tmp/$mode-smoke" \
+       >"$tmp/$mode-codesign-verify.log" 2>&1; then
+    :
+  else
+    command_status=$?
+    echo "SYNTHETIC_CODESIGN_VERIFY=FAIL error_code=CODESIGN_VERIFY_FAILED exit_code=$command_status"
     echo "RESULT=SYNTHETIC_CODESIGN_SMOKE_FAILED"
     exit 1
   fi
