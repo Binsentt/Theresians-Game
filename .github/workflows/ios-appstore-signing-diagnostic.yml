@@ -202,8 +202,8 @@ jobs:
           from pathlib import Path
 
           text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
-          mac = re.search(r"(?i)\\bMAC:\\s*(sha1|sha224|sha256|sha384|sha512)\\b", text)
-          iterations = re.search(r"(?i)\\bMAC:\\s*[^,]+,\\s*Iteration\\s+(\\d+)\\b", text)
+          mac = re.search(r"(?i)\bMAC:\s*(sha1|sha224|sha256|sha384|sha512)\b", text)
+          iterations = re.search(r"(?i)\bMAC:\s*[^,]+,\s*Iteration\s+(\d+)\b", text)
           allowed = ["PBES2", "PBKDF2", "AES-128-CBC", "AES-192-CBC", "AES-256-CBC",
                      "DES-EDE3-CBC", "RC2-40-CBC", "RC2-128-CBC", "PBE-SHA1-3DES"]
           upper = text.upper()
@@ -358,7 +358,7 @@ jobs:
           fi
           echo "KEYCHAIN_IDENTITY_MATCH=TRUE"
 
-          printf 'int main(void) { return 0; }\\n' > "$tmp/signing-smoke.c"
+          printf 'int main(void) { return 0; }\n' > "$tmp/signing-smoke.c"
           if ! /usr/bin/clang -Werror -o "$tmp/signing-smoke" "$tmp/signing-smoke.c" >/dev/null 2>&1; then
             echo "RESULT=SIGNING_SMOKE_BINARY_BUILD_FAILED"
             exit 1
