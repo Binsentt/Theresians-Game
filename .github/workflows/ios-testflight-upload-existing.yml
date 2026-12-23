@@ -27,7 +27,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile scripts/ios/appstore_api_key.py
-          python3 scripts/ios/appstore_api_key.py --self-test
+          openssl_bin="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$openssl_bin"
+          python3 scripts/ios/appstore_api_key.py --self-test --openssl "$openssl_bin"
 
   upload-existing-ipa:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -217,7 +219,9 @@ jobs:
           key_dir="$RUNNER_TEMP/theresians-quest-asc-key-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir -m 700 "$key_dir"
           key_path="$key_dir/AuthKey_$APPSTORE_KEY_ID.p8"
-          python3 scripts/ios/appstore_api_key.py --normalize --output "$key_path"
+          openssl_bin="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$openssl_bin"
+          python3 scripts/ios/appstore_api_key.py --normalize --output "$key_path" --openssl "$openssl_bin"
           unset APPSTORE_API_PRIVATE_KEY
           echo "APPSTORE_KEY_PATH=$key_path" >> "$GITHUB_ENV"
           echo "APPSTORE_HOME=$key_dir/home" >> "$GITHUB_ENV"
