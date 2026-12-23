@@ -1,0 +1,153 @@
+#!/bin/bash
+set -euo pipefail
+
+workflow_path="${1:-.github/workflows/ios-appstore-signing-diagnostic.yml}"
+if [[ ! -f "$workflow_path" ]]; then
+  echo "RESULT=WORKFLOW_FILE_MISSING"
+  exit 1
+fi
+
+tmp="$(mktemp -d)"
+cleanup_test() {
+  rm -rf "$tmp"
+}
+trap cleanup_test EXIT
+
+python3 - "$workflow_path" "$tmp/helpers.sh" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+target = pathlib.Path(sys.argv[2])
+begin = "# BEGIN tested diagnostic helpers"
+end = "# END tested diagnostic helpers"
+inside = False
+found_begin = found_end = False
+lines = []
+for line in source:
+    marker = line.strip()
+    if marker == begin:
+        if inside or found_begin:
+            raise SystemExit("RESULT=HELPER_MARKER_INVALID")
+        inside = True
+        found_begin = True
+        continue
+    if marker == end:
+        if not inside:
+            raise SystemExit("RESULT=HELPER_MARKER_INVALID")
+        inside = False
+        found_end = True
+        continue
+    if inside:
+        if not line.strip():
+            lines.append("")
+            continue
+        if not line.startswith("          "):
+            raise SystemExit("RESULT=HELPER_INDENT_INVALID")
+        lines.append(line[10:])
+if inside or not found_begin or not found_end or not lines:
+    raise SystemExit("RESULT=HELPER_BLOCK_MISSING")
+target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+PY
+
+# Use OpenSSL 3 so the legacy-fixture path is available on macOS runners.
+OPENSSL_BIN="${OPENSSL_BIN:-openssl}"
+export OPENSSL_BIN
+if ! "$OPENSSL_BIN" version >/dev/null 2>&1; then
+  echo "RESULT=OPENSSL_UNAVAILABLE"
+  exit 1
+fi
+"$OPENSSL_BIN" pkcs12 -help >"$tmp/pkcs12-help.txt" 2>&1 || true
+if ! grep -q -- "-legacy" "$tmp/pkcs12-help.txt"; then
+  echo "RESULT=OPENSSL_LEGACY_MODE_UNAVAILABLE"
+  exit 1
+fi
+
+# The fixtures are generated locally and use no repository or protected signing material.
+fixture_password="synthetic-test-only"
+"$OPENSSL_BIN" req -x509 -newkey rsa:2048 -nodes \
+  -subj "/CN=synthetic-diagnostic-fixture" -days 2 \
+  -keyout "$tmp/fixture-key.pem" -out "$tmp/fixture-cert.pem" \
+  >/dev/null 2>&1
+"$OPENSSL_BIN" pkcs12 -export \
+  -inkey "$tmp/fixture-key.pem" -in "$tmp/fixture-cert.pem" \
+  -out "$tmp/standard.p12" -passout "pass:$fixture_password" \
+  >/dev/null 2>&1
+"$OPENSSL_BIN" pkcs12 -legacy -export \
+  -inkey "$tmp/fixture-key.pem" -in "$tmp/fixture-cert.pem" \
+  -out "$tmp/legacy.p12" -passout "pass:$fixture_password" \
+  >/dev/null 2>&1
+
+if grep -q 'p12_flags' "$workflow_path"; then
+  echo "RESULT=EMPTY_ARRAY_EXPANSION_REMAINS"
+  exit 1
+fi
+if [[ "$(grep -c 'RESULT=DIAGNOSTIC_PASS' "$workflow_path")" -ne 1 ]] ||
+   ! grep -q 'diagnostic_complete=true' "$workflow_path" ||
+   ! grep -Fq 'diagnostic_terminal_result "$original_status" "$diagnostic_complete" "$cleanup_failed"' "$workflow_path"; then
+  echo "RESULT=TERMINAL_RESULT_GUARD_MISSING"
+  exit 1
+fi
+if [[ "$(grep -c 'run_pkcs12 "$parse_mode" -in "$p12"' "$workflow_path")" -ne 2 ]]; then
+  echo "RESULT=PKCS12_MODE_HELPER_NOT_USED"
+  exit 1
+fi
+
+source "$tmp/helpers.sh"
+test_count=3
+
+for mode in standard legacy; do
+  p12="$tmp/$mode.p12"
+  run_pkcs12 "$mode" -in "$p12" -passin "pass:$fixture_password" -info -noout \
+    >"$tmp/$mode-info.txt" 2>&1
+  run_pkcs12 "$mode" -in "$p12" -passin "pass:$fixture_password" \
+    -clcerts -nokeys -out "$tmp/$mode-cert.pem" 2>/dev/null
+  run_pkcs12 "$mode" -in "$p12" -passin "pass:$fixture_password" \
+    -nocerts -nodes -out "$tmp/$mode-key.pem" 2>/dev/null
+  [[ -s "$tmp/$mode-cert.pem" && -s "$tmp/$mode-key.pem" ]]
+  test_count=$((test_count + 1))
+  if [[ "$mode" == "standard" ]]; then
+    echo "SYNTHETIC_PKCS12_STANDARD=PASS"
+  else
+    echo "SYNTHETIC_PKCS12_LEGACY=PASS"
+  fi
+done
+
+if diagnostic_terminal_result 0 false false >"$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/incomplete.txt"
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/incomplete.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if diagnostic_terminal_result 9 true false >"$tmp/nonzero.txt"; then
+  echo "RESULT=NONZERO_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/nonzero.txt"
+
+if diagnostic_terminal_result 0 true true >"$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=FAIL$' "$tmp/cleanup-failure.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if ! diagnostic_terminal_result 0 true false >"$tmp/complete.txt"; then
+  echo "RESULT=COMPLETED_RUN_REJECTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/complete.txt"
+grep -q '^VALID_APP_STORE_SIGNING_IDENTITY=TRUE$' "$tmp/complete.txt"
+[[ "$(tail -n 1 "$tmp/complete.txt")" == "RESULT=DIAGNOSTIC_PASS" ]]
+
+test_count=$((test_count + 4))
+echo "SYNTHETIC_TERMINAL_GUARD=PASS"
+echo "TOTAL=$test_count PASS=$test_count FAIL=0"

@@ -53,6 +53,7 @@ jobs:
             .github/workflows/ios-adhoc-pr-validation.yml \
             .github/workflows/ios-adhoc-release.yml \
             .github/workflows/ios-signing-asset-diagnostic.yml \
+            .github/workflows/ios-appstore-signing-diagnostic.yml \
             .github/workflows/godot-runtime-regression.yml \
             .github/workflows/ios-unsigned-release.yml
 
@@ -72,3 +73,31 @@ jobs:
           set -euo pipefail
           node --version
           node --test mobile-release-host/test/ota.test.mjs
+
+  appstore-diagnostic-synthetic:
+    name: macOS Bash 3.2 synthetic App Store PKCS#12 checks
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Check out the pull request merge commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+
+      - name: Select OpenSSL 3 for synthetic standard and legacy fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$(brew --prefix openssl@3 2>/dev/null || true)"
+          if [[ -z "$prefix" || ! -x "$prefix/bin/openssl" ]]; then
+            brew install --quiet openssl@3
+            prefix="$(brew --prefix openssl@3)"
+          fi
+          echo "OPENSSL_BIN=$prefix/bin/openssl" >> "$GITHUB_ENV"
+
+      - name: Test PKCS#12 modes and fail-closed completion under macOS Bash
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/bash tools/test_ios_appstore_signing_diagnostic_macos.sh \
+            .github/workflows/ios-appstore-signing-diagnostic.yml
