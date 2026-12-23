@@ -11,6 +11,11 @@ on:
         required: false
         type: boolean
         default: false
+      publish_install_page:
+        description: Stage the signed IPA on the separately approved HTTPS install host; leave false unless hosting is authorized
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -376,7 +381,7 @@ jobs:
           echo "Verified private Ad Hoc release destination and unique release tag."
 
       - name: Verify the private HTTPS installation host before importing Apple credentials
-        if: ${{ vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_install_page == true && vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
         shell: bash
         env:
           IOS_ADHOC_OTA_BASE_URL: ${{ vars.IOS_ADHOC_OTA_BASE_URL }}
@@ -477,7 +482,7 @@ jobs:
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$IOS_ADHOC_KEYCHAIN_PASSWORD" "$keychain"
           mkdir -m 700 "$compat_root"
-          printf '%s\\n' "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" > "$compat_marker"
+          printf '%s\n' "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" > "$compat_marker"
           chmod 600 "$compat_marker"
           IOS_P12_SOURCE_PASSWORD="$IOS_ADHOC_DISTRIBUTION_CERTIFICATE_PASSWORD"
           export IOS_P12_SOURCE_PASSWORD
@@ -696,7 +701,7 @@ jobs:
           echo "Verified signed Ad Hoc IPA for $bundle; no device UDIDs were written to logs."
 
       - name: Stage verified IPA on the private HTTPS installation host
-        if: ${{ vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_install_page == true && vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
         shell: bash
         env:
           IOS_ADHOC_OTA_BASE_URL: ${{ vars.IOS_ADHOC_OTA_BASE_URL }}
@@ -834,7 +839,7 @@ jobs:
           echo "Private release URL: $release_url" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Promote the approved release on the private HTTPS installation host
-        if: ${{ vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_install_page == true && vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
         shell: bash
         env:
           IOS_ADHOC_OTA_BASE_URL: ${{ vars.IOS_ADHOC_OTA_BASE_URL }}
