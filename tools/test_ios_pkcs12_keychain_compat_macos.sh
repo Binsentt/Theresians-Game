@@ -22,6 +22,7 @@ fi
 
 tmp="$(mktemp -d)"
 active_keychain=""
+keychain_state_changed=false
 cleanup_failed=false
 cleanup_keychain() {
   if [[ -n "$active_keychain" && -e "$active_keychain" ]]; then
@@ -37,6 +38,14 @@ cleanup_keychain() {
 cleanup_test() {
   local original_status=$?
   trap - EXIT
+  if [[ "$keychain_state_changed" == "true" ]]; then
+    if ! security default-keychain -s login.keychain-db >/dev/null 2>&1; then
+      cleanup_failed=true
+    fi
+    if ! security list-keychains -d user -s login.keychain-db >/dev/null 2>&1; then
+      cleanup_failed=true
+    fi
+  fi
   cleanup_keychain
   if ! rm -rf "$tmp" 2>/dev/null || [[ -e "$tmp" ]]; then
     cleanup_failed=true
@@ -145,6 +154,12 @@ for mode in standard legacy; do
   if ! security set-keychain-settings -lut 300 "$active_keychain" >/dev/null 2>&1 ||
      ! security unlock-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
     echo "RESULT=SYNTHETIC_KEYCHAIN_SETUP_FAILED"
+    exit 1
+  fi
+  keychain_state_changed=true
+  if ! security list-keychains -d user -s "$active_keychain" login.keychain-db >/dev/null 2>&1 ||
+     ! security default-keychain -s "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_SEARCH_SETUP_FAILED"
     exit 1
   fi
   if ! security import "$compat_path" -k "$active_keychain" \
