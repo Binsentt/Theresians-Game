@@ -156,7 +156,19 @@ for mode in standard legacy; do
   fi
   unset IOS_P12_SOURCE_PASSWORD
   [[ -s "$compat_path" && -d "$compat_work" ]]
-  grep -q '^PKCS12_REENCODE=PASS
+  grep -q '^PKCS12_REENCODE=PASS$' "$tmp/$mode-reencode.log"
+  grep -q '^PKCS12_REENCODE_CIPHER=PBE-SHA1-3DES$' "$tmp/$mode-reencode.log"
+  grep -q '^PKCS12_REENCODE_MAC=SHA1$' "$tmp/$mode-reencode.log"
+  grep -q '^PKCS12_REENCODE_ITERATIONS=200000$' "$tmp/$mode-reencode.log"
+  if grep -Fq "$fixture_password" "$tmp/$mode-reencode.log" ||
+     grep -Eq 'BEGIN (RSA |EC |ENCRYPTED )?PRIVATE KEY|BEGIN CERTIFICATE' "$tmp/$mode-reencode.log"; then
+    echo "RESULT=SYNTHETIC_REENCODE_OUTPUT_LEAK"
+    exit 1
+  fi
+  [[ "$(stat -f '%Lp' "$compat_work")" == "700" ]]
+  [[ "$(stat -f '%Lp' "$compat_work/source-key.pem")" == "600" ]]
+  [[ "$(stat -f '%Lp' "$compat_path")" == "600" ]]
+  test_count=$((test_count + 1))
 
   active_keychain="$tmp/$mode.keychain-db"
   if ! security create-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
