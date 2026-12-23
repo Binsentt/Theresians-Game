@@ -810,7 +810,7 @@ jobs:
             exit 1
           fi
           mkdir -m 700 "$compat_dir"
-          printf '%s\\n' "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" > "$compat_marker"
+          printf '%s\n' "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" > "$compat_marker"
           chmod 600 "$compat_marker"
           echo "IOS_P12_COMPAT_DIR=$compat_dir" >> "$GITHUB_ENV"
           compat_p12="$compat_dir/keychain-compatible.p12"
