@@ -91,7 +91,7 @@ if [[ "$(grep -c 'run_pkcs12 "$parse_mode" -in "$p12"' "$workflow_path")" -ne 2 
 fi
 
 source "$tmp/helpers.sh"
-test_count=0
+test_count=3
 
 for mode in standard legacy; do
   p12="$tmp/$mode.p12"
