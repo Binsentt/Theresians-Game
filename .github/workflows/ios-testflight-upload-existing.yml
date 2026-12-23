@@ -36,6 +36,7 @@ jobs:
           set -euo pipefail
           [[ "$IOS_TESTFLIGHT_UPLOAD_ENABLED" == "true" ]] || { echo "TestFlight upload is disabled by the existing repository gate." >&2; exit 1; }
           [[ "$SOURCE_RUN_ID" == "51304367638" && "$SOURCE_ARTIFACT_ID" == "17650712492" ]]
+          [[ "$GITHUB_RUN_ATTEMPT" == "1" ]] || { echo "A rerun is blocked; start a fresh reviewed upload-only run after checking App Store Connect." >&2; exit 1; }
           [[ "$SOURCE_COMMIT" == "797be3bb9e05fc7e2cfb0d13e92bb8812ebd180c" ]]
           [[ "$EXPECTED_BUNDLE_ID" == "com.theresiansquest.game" && "$EXPECTED_VERSION" == "1.0.0" && "$EXPECTED_BUILD_NUMBER" == "2701" ]]
           echo "Upload target fixed to signed artifact 17650712492, build 2701."
