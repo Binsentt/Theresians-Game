@@ -101,6 +101,7 @@ jobs:
           set -euo pipefail
           /bin/bash -n tools/ios_pkcs12_keychain_compat.sh
           /bin/bash -n tools/test_ios_appstore_signing_diagnostic_macos.sh
+          /bin/bash -n tools/test_ios_pkcs12_keychain_compat_macos.sh
 
       - name: Test PKCS#12 modes and fail-closed completion under macOS Bash
         shell: bash
@@ -108,3 +109,5 @@ jobs:
           set -euo pipefail
           /bin/bash tools/test_ios_appstore_signing_diagnostic_macos.sh \
             .github/workflows/ios-appstore-signing-diagnostic.yml
+          /bin/bash tools/test_ios_pkcs12_keychain_compat_macos.sh \
+            tools/ios_pkcs12_keychain_compat.sh
