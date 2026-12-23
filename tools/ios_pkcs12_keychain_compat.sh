@@ -24,7 +24,7 @@ ios_reencode_pkcs12_for_keychain() {
   local output_path="$2"
   local work_dir="$3"
   local owner_marker="$4"
-  local openssl_bin="\${OPENSSL_BIN:-openssl}"
+  local openssl_bin="${OPENSSL_BIN:-openssl}"
   local key_path="$work_dir/source-key.pem"
   local leaf_path="$work_dir/source-leaf.pem"
   local chain_path="$work_dir/source-chain.pem"
@@ -38,7 +38,7 @@ ios_reencode_pkcs12_for_keychain() {
   local p12_info="$work_dir/source-p12-info.txt"
   local -a export_args
 
-  if [[ -z "\${IOS_P12_SOURCE_PASSWORD:-}" ]]; then
+  if [[ -z "${IOS_P12_SOURCE_PASSWORD:-}" ]]; then
     _ios_pkcs12_compat_fail SOURCE_PASSWORD_MISSING
     return 1
   fi
@@ -113,11 +113,11 @@ ios_reencode_pkcs12_for_keychain() {
 
   export_args=(pkcs12 -export -inkey "$key_path" -in "$leaf_path"
     -out "$output_path" -passout env:IOS_P12_TEMP_PASSWORD
-    -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256 -iter 200000)
+    -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -iter 200000)
   if [[ -s "$chain_path" ]]; then
     export_args+=(-certfile "$chain_path")
   fi
-  if ! "$openssl_bin" "\${export_args[@]}" >/dev/null 2>&1; then
+  if ! "$openssl_bin" "${export_args[@]}" >/dev/null 2>&1; then
     _ios_pkcs12_compat_fail REENCODE
     return 1
   fi
@@ -144,8 +144,8 @@ ios_reencode_pkcs12_for_keychain() {
     return 1
   fi
 
-  echo "PKCS12_REENCODE_CIPHER=AES-256-CBC"
-  echo "PKCS12_REENCODE_MAC=SHA256"
+  echo "PKCS12_REENCODE_CIPHER=PBE-SHA1-3DES"
+  echo "PKCS12_REENCODE_MAC=SHA1"
   echo "PKCS12_REENCODE_ITERATIONS=200000"
   echo "PKCS12_REENCODE=PASS"
 }
