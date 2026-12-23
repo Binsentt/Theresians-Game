@@ -111,6 +111,7 @@ jobs:
 
           tmp="$(mktemp -d "$RUNNER_TEMP/ios-appstore-signing-diagnostic.XXXXXX")"
           keychain="$RUNNER_TEMP/ios-appstore-signing-diagnostic-$GITHUB_RUN_ID.keychain-db"
+          keychain_state_changed=false
           diagnostic_complete=false
           cleanup() {
             local original_status=$?
@@ -118,6 +119,14 @@ jobs:
             local final_status=0
             trap - EXIT
 
+            if [[ "$keychain_state_changed" == "true" ]]; then
+              if ! security default-keychain -s login.keychain-db >/dev/null 2>&1; then
+                cleanup_failed=true
+              fi
+              if ! security list-keychains -d user -s login.keychain-db >/dev/null 2>&1; then
+                cleanup_failed=true
+              fi
+            fi
             if [[ -e "$keychain" ]]; then
               if ! security delete-keychain "$keychain" >/dev/null 2>&1; then
                 cleanup_failed=true
@@ -331,6 +340,12 @@ jobs:
           fi
           if ! security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain" >/dev/null 2>&1; then
             echo "RESULT=TEMPORARY_KEYCHAIN_UNLOCK_FAILED"
+            exit 1
+          fi
+          keychain_state_changed=true
+          if ! security list-keychains -d user -s "$keychain" login.keychain-db >/dev/null 2>&1 ||
+             ! security default-keychain -s "$keychain" >/dev/null 2>&1; then
+            echo "RESULT=TEMPORARY_KEYCHAIN_SEARCH_SETUP_FAILED"
             exit 1
           fi
 
