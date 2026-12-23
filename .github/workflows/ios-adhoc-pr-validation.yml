@@ -56,6 +56,7 @@ jobs:
             .github/workflows/ios-appstore-signing-diagnostic.yml \
             .github/workflows/godot-runtime-regression.yml \
             .github/workflows/ios-unsigned-release.yml \
+            .github/workflows/ios-testflight-upload-existing.yml \
 
       - name: Run synthetic provisioning-profile and workflow-policy tests
         shell: bash
@@ -111,3 +112,10 @@ jobs:
             .github/workflows/ios-appstore-signing-diagnostic.yml
           /bin/bash tools/test_ios_pkcs12_keychain_compat_macos.sh \
             tools/ios_pkcs12_keychain_compat.sh
+
+      - name: Test upload-only App Store key normalization with synthetic fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/ios/appstore_api_key.py
+          python3 scripts/ios/appstore_api_key.py --self-test --openssl "$OPENSSL_BIN"
