@@ -95,6 +95,13 @@ jobs:
           fi
           echo "OPENSSL_BIN=$prefix/bin/openssl" >> "$GITHUB_ENV"
 
+      - name: Check PKCS#12 helper and test script syntax under macOS Bash
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/bash -n tools/ios_pkcs12_keychain_compat.sh
+          /bin/bash -n tools/test_ios_appstore_signing_diagnostic_macos.sh
+
       - name: Test PKCS#12 modes and fail-closed completion under macOS Bash
         shell: bash
         run: |
