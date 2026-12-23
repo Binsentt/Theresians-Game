@@ -150,12 +150,401 @@ for mode in standard legacy; do
   compat_work="$tmp/$mode-compat-work"
   IOS_P12_SOURCE_PASSWORD="$fixture_password"
   export IOS_P12_SOURCE_PASSWORD
-  if ! ios_reencode_pkcs12_for_keychain "$p12" "$compat_path" "$compat_work" "synthetic-$mode"; then
+  if ! ios_reencode_pkcs12_for_keychain "$p12" "$compat_path" "$compat_work" "synthetic-$mode" >"$tmp/$mode-reencode.log" 2>&1; then
     echo "RESULT=SYNTHETIC_REENCODE_FAILED"
     exit 1
   fi
   unset IOS_P12_SOURCE_PASSWORD
   [[ -s "$compat_path" && -d "$compat_work" ]]
+  grep -q '^PKCS12_REENCODE=PASS
+
+  active_keychain="$tmp/$mode.keychain-db"
+  if ! security create-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CREATE_FAILED"
+    exit 1
+  fi
+  if ! security set-keychain-settings -lut 300 "$active_keychain" >/dev/null 2>&1 ||
+     ! security unlock-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_SETUP_FAILED"
+    exit 1
+  fi
+  if ! security import "$compat_path" -k "$active_keychain" -P "$IOS_P12_TEMP_PASSWORD" \
+       -T /usr/bin/codesign -T /usr/bin/security >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_IMPORT_FAILED"
+    exit 1
+  fi
+  unset IOS_P12_TEMP_PASSWORD
+  if ! security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" \
+       "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEY_PERMISSION_FAILED"
+    exit 1
+  fi
+  expected_identity="$("$OPENSSL_BIN" x509 -in "$tmp/fixture-cert.pem" -noout -fingerprint -sha1 |
+    sed 's/.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+  certificate_output="$(security find-certificate -a -Z "$active_keychain" 2>/dev/null || true)"
+  identity_output="$(security find-identity -p codesigning "$active_keychain" 2>/dev/null || true)"
+  if [[ ! "$expected_identity" =~ ^[A-F0-9]{40}$ ]] ||
+     ! grep -Fqi "$expected_identity" <<<"$certificate_output" ||
+     ! grep -Fqi "$expected_identity" <<<"$identity_output"; then
+    echo "RESULT=SYNTHETIC_IDENTITY_MISMATCH"
+    exit 1
+  fi
+  test_count=$((test_count + 1))
+
+  printf 'int main(void) { return 0; }\n' > "$tmp/$mode-smoke.c"
+  if ! /usr/bin/clang -Werror -o "$tmp/$mode-smoke" "$tmp/$mode-smoke.c" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_FIXTURE_BUILD_FAILED"
+    exit 1
+  fi
+  if ! /usr/bin/codesign --force --sign "$expected_identity" --keychain "$active_keychain" \
+       --timestamp=none "$tmp/$mode-smoke" >/dev/null 2>&1 ||
+     ! /usr/bin/codesign --verify --strict --verbose=0 "$tmp/$mode-smoke" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_SMOKE_FAILED"
+    exit 1
+  fi
+  mode_upper="$(printf '%s' "$mode" | tr '[:lower:]' '[:upper:]')"
+  echo "SYNTHETIC_PKCS12_${mode_upper}_KEYCHAIN_IMPORT=PASS"
+  echo "SYNTHETIC_PKCS12_${mode_upper}_CODESIGN=PASS"
+  test_count=$((test_count + 1))
+  cleanup_keychain
+  if [[ "$cleanup_failed" == "true" ]]; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CLEANUP_FAILED"
+    exit 1
+  fi
+done
+
+if diagnostic_terminal_result 0 false false >"$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/incomplete.txt"
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/incomplete.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if diagnostic_terminal_result 9 true false >"$tmp/nonzero.txt"; then
+  echo "RESULT=NONZERO_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/nonzero.txt"
+
+if diagnostic_terminal_result 0 true true >"$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=FAIL$' "$tmp/cleanup-failure.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if ! diagnostic_terminal_result 0 true false >"$tmp/complete.txt"; then
+  echo "RESULT=COMPLETED_RUN_REJECTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/complete.txt"
+grep -q '^VALID_APP_STORE_SIGNING_IDENTITY=TRUE$' "$tmp/complete.txt"
+[[ "$(tail -n 1 "$tmp/complete.txt")" == "RESULT=DIAGNOSTIC_PASS" ]]
+
+test_count=$((test_count + 4))
+echo "SYNTHETIC_TERMINAL_GUARD=PASS"
+echo "TOTAL=$test_count PASS=$test_count FAIL=0"
+ "$tmp/$mode-reencode.log"
+  grep -q '^PKCS12_REENCODE_CIPHER=PBE-SHA1-3DES
+
+  active_keychain="$tmp/$mode.keychain-db"
+  if ! security create-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CREATE_FAILED"
+    exit 1
+  fi
+  if ! security set-keychain-settings -lut 300 "$active_keychain" >/dev/null 2>&1 ||
+     ! security unlock-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_SETUP_FAILED"
+    exit 1
+  fi
+  if ! security import "$compat_path" -k "$active_keychain" -P "$IOS_P12_TEMP_PASSWORD" \
+       -T /usr/bin/codesign -T /usr/bin/security >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_IMPORT_FAILED"
+    exit 1
+  fi
+  unset IOS_P12_TEMP_PASSWORD
+  if ! security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" \
+       "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEY_PERMISSION_FAILED"
+    exit 1
+  fi
+  expected_identity="$("$OPENSSL_BIN" x509 -in "$tmp/fixture-cert.pem" -noout -fingerprint -sha1 |
+    sed 's/.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+  certificate_output="$(security find-certificate -a -Z "$active_keychain" 2>/dev/null || true)"
+  identity_output="$(security find-identity -p codesigning "$active_keychain" 2>/dev/null || true)"
+  if [[ ! "$expected_identity" =~ ^[A-F0-9]{40}$ ]] ||
+     ! grep -Fqi "$expected_identity" <<<"$certificate_output" ||
+     ! grep -Fqi "$expected_identity" <<<"$identity_output"; then
+    echo "RESULT=SYNTHETIC_IDENTITY_MISMATCH"
+    exit 1
+  fi
+  test_count=$((test_count + 1))
+
+  printf 'int main(void) { return 0; }\n' > "$tmp/$mode-smoke.c"
+  if ! /usr/bin/clang -Werror -o "$tmp/$mode-smoke" "$tmp/$mode-smoke.c" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_FIXTURE_BUILD_FAILED"
+    exit 1
+  fi
+  if ! /usr/bin/codesign --force --sign "$expected_identity" --keychain "$active_keychain" \
+       --timestamp=none "$tmp/$mode-smoke" >/dev/null 2>&1 ||
+     ! /usr/bin/codesign --verify --strict --verbose=0 "$tmp/$mode-smoke" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_SMOKE_FAILED"
+    exit 1
+  fi
+  echo "SYNTHETIC_PKCS12_${mode}_KEYCHAIN_IMPORT=PASS"
+  echo "SYNTHETIC_PKCS12_${mode}_CODESIGN=PASS"
+  test_count=$((test_count + 1))
+  cleanup_keychain
+  if [[ "$cleanup_failed" == "true" ]]; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CLEANUP_FAILED"
+    exit 1
+  fi
+done
+
+if diagnostic_terminal_result 0 false false >"$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/incomplete.txt"
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/incomplete.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if diagnostic_terminal_result 9 true false >"$tmp/nonzero.txt"; then
+  echo "RESULT=NONZERO_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/nonzero.txt"
+
+if diagnostic_terminal_result 0 true true >"$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=FAIL$' "$tmp/cleanup-failure.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if ! diagnostic_terminal_result 0 true false >"$tmp/complete.txt"; then
+  echo "RESULT=COMPLETED_RUN_REJECTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/complete.txt"
+grep -q '^VALID_APP_STORE_SIGNING_IDENTITY=TRUE$' "$tmp/complete.txt"
+[[ "$(tail -n 1 "$tmp/complete.txt")" == "RESULT=DIAGNOSTIC_PASS" ]]
+
+test_count=$((test_count + 4))
+echo "SYNTHETIC_TERMINAL_GUARD=PASS"
+echo "TOTAL=$test_count PASS=$test_count FAIL=0"
+ "$tmp/$mode-reencode.log"
+  grep -q '^PKCS12_REENCODE_MAC=SHA1
+
+  active_keychain="$tmp/$mode.keychain-db"
+  if ! security create-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CREATE_FAILED"
+    exit 1
+  fi
+  if ! security set-keychain-settings -lut 300 "$active_keychain" >/dev/null 2>&1 ||
+     ! security unlock-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_SETUP_FAILED"
+    exit 1
+  fi
+  if ! security import "$compat_path" -k "$active_keychain" -P "$IOS_P12_TEMP_PASSWORD" \
+       -T /usr/bin/codesign -T /usr/bin/security >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_IMPORT_FAILED"
+    exit 1
+  fi
+  unset IOS_P12_TEMP_PASSWORD
+  if ! security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" \
+       "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEY_PERMISSION_FAILED"
+    exit 1
+  fi
+  expected_identity="$("$OPENSSL_BIN" x509 -in "$tmp/fixture-cert.pem" -noout -fingerprint -sha1 |
+    sed 's/.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+  certificate_output="$(security find-certificate -a -Z "$active_keychain" 2>/dev/null || true)"
+  identity_output="$(security find-identity -p codesigning "$active_keychain" 2>/dev/null || true)"
+  if [[ ! "$expected_identity" =~ ^[A-F0-9]{40}$ ]] ||
+     ! grep -Fqi "$expected_identity" <<<"$certificate_output" ||
+     ! grep -Fqi "$expected_identity" <<<"$identity_output"; then
+    echo "RESULT=SYNTHETIC_IDENTITY_MISMATCH"
+    exit 1
+  fi
+  test_count=$((test_count + 1))
+
+  printf 'int main(void) { return 0; }\n' > "$tmp/$mode-smoke.c"
+  if ! /usr/bin/clang -Werror -o "$tmp/$mode-smoke" "$tmp/$mode-smoke.c" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_FIXTURE_BUILD_FAILED"
+    exit 1
+  fi
+  if ! /usr/bin/codesign --force --sign "$expected_identity" --keychain "$active_keychain" \
+       --timestamp=none "$tmp/$mode-smoke" >/dev/null 2>&1 ||
+     ! /usr/bin/codesign --verify --strict --verbose=0 "$tmp/$mode-smoke" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_SMOKE_FAILED"
+    exit 1
+  fi
+  echo "SYNTHETIC_PKCS12_${mode}_KEYCHAIN_IMPORT=PASS"
+  echo "SYNTHETIC_PKCS12_${mode}_CODESIGN=PASS"
+  test_count=$((test_count + 1))
+  cleanup_keychain
+  if [[ "$cleanup_failed" == "true" ]]; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CLEANUP_FAILED"
+    exit 1
+  fi
+done
+
+if diagnostic_terminal_result 0 false false >"$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/incomplete.txt"
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/incomplete.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if diagnostic_terminal_result 9 true false >"$tmp/nonzero.txt"; then
+  echo "RESULT=NONZERO_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/nonzero.txt"
+
+if diagnostic_terminal_result 0 true true >"$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=FAIL$' "$tmp/cleanup-failure.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if ! diagnostic_terminal_result 0 true false >"$tmp/complete.txt"; then
+  echo "RESULT=COMPLETED_RUN_REJECTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/complete.txt"
+grep -q '^VALID_APP_STORE_SIGNING_IDENTITY=TRUE$' "$tmp/complete.txt"
+[[ "$(tail -n 1 "$tmp/complete.txt")" == "RESULT=DIAGNOSTIC_PASS" ]]
+
+test_count=$((test_count + 4))
+echo "SYNTHETIC_TERMINAL_GUARD=PASS"
+echo "TOTAL=$test_count PASS=$test_count FAIL=0"
+ "$tmp/$mode-reencode.log"
+  grep -q '^PKCS12_REENCODE_ITERATIONS=200000
+
+  active_keychain="$tmp/$mode.keychain-db"
+  if ! security create-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CREATE_FAILED"
+    exit 1
+  fi
+  if ! security set-keychain-settings -lut 300 "$active_keychain" >/dev/null 2>&1 ||
+     ! security unlock-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_SETUP_FAILED"
+    exit 1
+  fi
+  if ! security import "$compat_path" -k "$active_keychain" -P "$IOS_P12_TEMP_PASSWORD" \
+       -T /usr/bin/codesign -T /usr/bin/security >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_IMPORT_FAILED"
+    exit 1
+  fi
+  unset IOS_P12_TEMP_PASSWORD
+  if ! security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" \
+       "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEY_PERMISSION_FAILED"
+    exit 1
+  fi
+  expected_identity="$("$OPENSSL_BIN" x509 -in "$tmp/fixture-cert.pem" -noout -fingerprint -sha1 |
+    sed 's/.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+  certificate_output="$(security find-certificate -a -Z "$active_keychain" 2>/dev/null || true)"
+  identity_output="$(security find-identity -p codesigning "$active_keychain" 2>/dev/null || true)"
+  if [[ ! "$expected_identity" =~ ^[A-F0-9]{40}$ ]] ||
+     ! grep -Fqi "$expected_identity" <<<"$certificate_output" ||
+     ! grep -Fqi "$expected_identity" <<<"$identity_output"; then
+    echo "RESULT=SYNTHETIC_IDENTITY_MISMATCH"
+    exit 1
+  fi
+  test_count=$((test_count + 1))
+
+  printf 'int main(void) { return 0; }\n' > "$tmp/$mode-smoke.c"
+  if ! /usr/bin/clang -Werror -o "$tmp/$mode-smoke" "$tmp/$mode-smoke.c" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_FIXTURE_BUILD_FAILED"
+    exit 1
+  fi
+  if ! /usr/bin/codesign --force --sign "$expected_identity" --keychain "$active_keychain" \
+       --timestamp=none "$tmp/$mode-smoke" >/dev/null 2>&1 ||
+     ! /usr/bin/codesign --verify --strict --verbose=0 "$tmp/$mode-smoke" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_SMOKE_FAILED"
+    exit 1
+  fi
+  echo "SYNTHETIC_PKCS12_${mode}_KEYCHAIN_IMPORT=PASS"
+  echo "SYNTHETIC_PKCS12_${mode}_CODESIGN=PASS"
+  test_count=$((test_count + 1))
+  cleanup_keychain
+  if [[ "$cleanup_failed" == "true" ]]; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CLEANUP_FAILED"
+    exit 1
+  fi
+done
+
+if diagnostic_terminal_result 0 false false >"$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/incomplete.txt"
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/incomplete.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/incomplete.txt"; then
+  echo "RESULT=INCOMPLETE_RUN_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if diagnostic_terminal_result 9 true false >"$tmp/nonzero.txt"; then
+  echo "RESULT=NONZERO_RUN_ACCEPTED"
+  exit 1
+fi
+grep -q '^RESULT=DIAGNOSTIC_INCOMPLETE$' "$tmp/nonzero.txt"
+
+if diagnostic_terminal_result 0 true true >"$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_ACCEPTED"
+  exit 1
+fi
+grep -q '^CLEANUP=FAIL$' "$tmp/cleanup-failure.txt"
+if grep -Eq 'VALID_APP_STORE_SIGNING_IDENTITY=TRUE|RESULT=DIAGNOSTIC_PASS' "$tmp/cleanup-failure.txt"; then
+  echo "RESULT=CLEANUP_FAILURE_EMITTED_SUCCESS"
+  exit 1
+fi
+
+if ! diagnostic_terminal_result 0 true false >"$tmp/complete.txt"; then
+  echo "RESULT=COMPLETED_RUN_REJECTED"
+  exit 1
+fi
+grep -q '^CLEANUP=PASS$' "$tmp/complete.txt"
+grep -q '^VALID_APP_STORE_SIGNING_IDENTITY=TRUE$' "$tmp/complete.txt"
+[[ "$(tail -n 1 "$tmp/complete.txt")" == "RESULT=DIAGNOSTIC_PASS" ]]
+
+test_count=$((test_count + 4))
+echo "SYNTHETIC_TERMINAL_GUARD=PASS"
+echo "TOTAL=$test_count PASS=$test_count FAIL=0"
+ "$tmp/$mode-reencode.log"
+  if grep -Fq "$fixture_password" "$tmp/$mode-reencode.log" ||
+     grep -Eq 'BEGIN (RSA |EC |ENCRYPTED )?PRIVATE KEY|BEGIN CERTIFICATE' "$tmp/$mode-reencode.log"; then
+    echo "RESULT=SYNTHETIC_REENCODE_OUTPUT_LEAK"
+    exit 1
+  fi
+  [[ "$(stat -f '%Lp' "$compat_work")" == "700" ]]
+  [[ "$(stat -f '%Lp' "$compat_work/source-key.pem")" == "600" ]]
+  [[ "$(stat -f '%Lp' "$compat_path")" == "600" ]]
   test_count=$((test_count + 1))
 
   active_keychain="$tmp/$mode.keychain-db"
