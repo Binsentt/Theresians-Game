@@ -39,6 +39,9 @@ for line in source:
         found_end = True
         continue
     if inside:
+        if not line.strip():
+            lines.append("")
+            continue
         if not line.startswith("          "):
             raise SystemExit("RESULT=HELPER_INDENT_INVALID")
         lines.append(line[10:])
