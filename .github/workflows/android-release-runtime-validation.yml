@@ -1,0 +1,17 @@
+name: Android Release Runtime Validation
+
+on:
+  pull_request:
+    branches:
+      - android-release
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Godot runtime regression
+    uses: ./.github/workflows/godot-runtime-regression.yml
+    with:
+      test_ref: ${{ github.sha }}
+      reusable_call: true
