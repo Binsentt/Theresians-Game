@@ -205,7 +205,9 @@ jobs:
           mac = re.search(r"(?i)\bMAC:\s*(sha1|sha224|sha256|sha384|sha512)\b", text)
           iterations = re.search(r"(?i)\bMAC:\s*[^,]+,\s*Iteration\s+(\d+)\b", text)
           allowed = ["PBES2", "PBKDF2", "AES-128-CBC", "AES-192-CBC", "AES-256-CBC",
-                     "DES-EDE3-CBC", "RC2-40-CBC", "RC2-128-CBC", "PBE-SHA1-3DES"]
+                     "DES-EDE3-CBC", "RC2-40-CBC", "RC2-128-CBC", "PBE-SHA1-3DES",
+                     "PBEWITHSHA1AND3-KEYTRIPLEDES-CBC",
+                     "PBEWITHSHA1AND40BITRC2-CBC", "PBEWITHSHA1AND128BITRC2-CBC"]
           upper = text.upper()
           ciphers = [name for name in allowed if name.upper() in upper]
           print("SOURCE_P12_MAC_ALGORITHM=" + (mac.group(1).upper() if mac else "UNRECOGNIZED"))
