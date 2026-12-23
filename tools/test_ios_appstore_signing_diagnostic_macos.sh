@@ -191,7 +191,7 @@ for mode in standard legacy; do
   fi
   test_count=$((test_count + 1))
 
-  printf 'int main(void) { return 0; }\\n' > "$tmp/$mode-smoke.c"
+  printf 'int main(void) { return 0; }\n' > "$tmp/$mode-smoke.c"
   if ! /usr/bin/clang -Werror -o "$tmp/$mode-smoke" "$tmp/$mode-smoke.c" >/dev/null 2>&1; then
     echo "RESULT=SYNTHETIC_CODESIGN_FIXTURE_BUILD_FAILED"
     exit 1
