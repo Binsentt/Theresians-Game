@@ -10,6 +10,16 @@ _ios_pkcs12_compat_fail() {
   return 1
 }
 
+_ios_pkcs12_compat_source() {
+  local parse_mode="$1"
+  shift
+  case "$parse_mode" in
+    standard) "${OPENSSL_BIN:-openssl}" pkcs12 "$@" ;;
+    legacy) "${OPENSSL_BIN:-openssl}" pkcs12 -legacy "$@" ;;
+    *) return 64 ;;
+  esac
+}
+
 ios_clear_pkcs12_compat_secrets() {
   unset IOS_P12_SOURCE_PASSWORD IOS_P12_TEMP_PASSWORD
 }
@@ -69,26 +79,32 @@ ios_reencode_pkcs12_for_keychain() {
   fi
   export IOS_P12_TEMP_PASSWORD
 
-  if ! "$openssl_bin" pkcs12 -in "$source_path" -passin env:IOS_P12_SOURCE_PASSWORD \
-      -info -noout > "$p12_info" 2>&1; then
-    _ios_pkcs12_compat_fail SOURCE_PACKAGE_PARSE
-    return 1
+  local source_parse_mode=standard
+  if ! _ios_pkcs12_compat_source "$source_parse_mode" -in "$source_path" \
+       -passin env:IOS_P12_SOURCE_PASSWORD -info -noout > "$p12_info" 2>&1; then
+    source_parse_mode=legacy
+    if ! _ios_pkcs12_compat_source "$source_parse_mode" -in "$source_path" \
+         -passin env:IOS_P12_SOURCE_PASSWORD -info -noout > "$p12_info" 2>&1; then
+      _ios_pkcs12_compat_fail SOURCE_PACKAGE_PARSE
+      return 1
+    fi
   fi
-  if ! "$openssl_bin" pkcs12 -in "$source_path" -passin env:IOS_P12_SOURCE_PASSWORD \
-      -nocerts -nodes -out "$key_path" >/dev/null 2>&1; then
+  if ! _ios_pkcs12_compat_source "$source_parse_mode" -in "$source_path" \
+      -passin env:IOS_P12_SOURCE_PASSWORD -nocerts -nodes -out "$key_path" >/dev/null 2>&1; then
     _ios_pkcs12_compat_fail SOURCE_PRIVATE_KEY_EXTRACTION
     return 1
   fi
-  if ! "$openssl_bin" pkcs12 -in "$source_path" -passin env:IOS_P12_SOURCE_PASSWORD \
-      -clcerts -nokeys -out "$leaf_path" >/dev/null 2>&1; then
+  if ! _ios_pkcs12_compat_source "$source_parse_mode" -in "$source_path" \
+      -passin env:IOS_P12_SOURCE_PASSWORD -clcerts -nokeys -out "$leaf_path" >/dev/null 2>&1; then
     _ios_pkcs12_compat_fail SOURCE_CERTIFICATE_EXTRACTION
     return 1
   fi
-  if ! "$openssl_bin" pkcs12 -in "$source_path" -passin env:IOS_P12_SOURCE_PASSWORD \
-      -cacerts -nokeys -out "$chain_path" >/dev/null 2>&1; then
+  if ! _ios_pkcs12_compat_source "$source_parse_mode" -in "$source_path" \
+      -passin env:IOS_P12_SOURCE_PASSWORD -cacerts -nokeys -out "$chain_path" >/dev/null 2>&1; then
     _ios_pkcs12_compat_fail SOURCE_CHAIN_EXTRACTION
     return 1
   fi
+  echo "PKCS12_SOURCE_PARSE_MODE=$source_parse_mode"
 
   local leaf_count
   leaf_count="$(grep -c -- '-----BEGIN CERTIFICATE-----' "$leaf_path" || true)"
