@@ -28,14 +28,10 @@ func _run() -> void:
 	var controller_source := FileAccess.get_file_as_string("res://scripts/leaderboard_scene_controller.gd")
 	var scene_source := FileAccess.get_file_as_string("res://leaderboard_scene.tscn")
 	var request_block := _function_block(remote_source, "func request_game_leaderboard")
-	_expect(remote_source.contains("func request_game_leaderboard"), "RemoteSync must provide the public game leaderboard request.")
-	_expect(request_block.contains("request_get(\"/api/game/leaderboard\")") and not request_block.contains("request_post"), "The public leaderboard uses its read-only GET endpoint.")
-	_expect(not request_block.contains("session_id") and not request_block.contains("session_credential") and not request_block.contains("learning_cycle_version") and not request_block.contains("_has_active_playtime_lease"), "Viewing the leaderboard does not require an authenticated Student or playtime lease.")
-	var projection_block := _function_block(remote_source, "func _sanitize_game_leaderboard_entries")
-	_expect(projection_block.contains("display_name") and projection_block.contains("grade") and projection_block.contains("correct_answers"), "RemoteSync preserves the canonical name, grade, and total correct answers.")
-	_expect(not projection_block.contains("progress_percentage") and not projection_block.contains("accuracy_rate"), "Public leaderboard projection does not expose unrelated progress or accuracy metrics.")
-	_expect(not projection_block.contains("student_id") and not projection_block.contains("parent_id") and not projection_block.contains("email") and not projection_block.contains("session_credential"), "RemoteSync discards identifiers, email, and credentials.")
-	_expect(projection_block.contains("slice(0, 6)"), "Game leaderboard must expose only the top six canonical entries in API order.")
+	_expect(remote_source.contains("func request_game_leaderboard"), "RemoteSync retains the leaderboard service boundary.")
+	_expect(not request_block.contains("request_get") and not request_block.contains("request_post"), "Leaderboard fails closed until its protected read-only authorization exists.")
+	_expect(request_block.contains("Authenticated Grade 1-6 leaderboard authorization is unavailable.") and request_block.contains('"entries": []'), "Missing authenticated authorization returns a clear unavailable result with no rows.")
+	_expect(not remote_source.contains("/api/game/leaderboard"), "Client does not call the unauthenticated public leaderboard endpoint.")
 	_expect(controller_source.contains("request_game_leaderboard"), "Leaderboard controller must request data through RemoteSync.")
 	var row_projection := _function_block(controller_source, "func _normalized_row_data")
 	_expect(row_projection.contains('entry.get("correct_answers"') and row_projection.contains("_format_correct_answer_count") and not row_projection.contains("progress_percentage"), "Leaderboard Game Score uses the canonical total-correct-answer field only.")
@@ -45,12 +41,12 @@ func _run() -> void:
 	_expect(controller_source.contains("No leaderboard records yet."), "An empty response uses the approved no-records state.")
 	_expect(controller_source.contains("Leaderboard unavailable."), "Network failure uses the approved unavailable state.")
 	_expect(scene_source.contains('text = "GAME SCORE"') and not scene_source.contains('text = "PERCENTAGE"'), "Leaderboard preserves the authored GAME SCORE column.")
-	await _verify_public_get_without_identity()
+	await _verify_fails_closed_without_server_authorization()
 	await _verify_grade_selector_and_pagination()
 	_finish()
 
 
-func _verify_public_get_without_identity() -> void:
+func _verify_fails_closed_without_server_authorization() -> void:
 	var http := get_tree().root.get_node_or_null("HttpApi")
 	var remote_sync := get_tree().root.get_node_or_null("RemoteSync")
 	var game_state := get_tree().root.get_node_or_null("GameState")
@@ -65,30 +61,15 @@ func _verify_public_get_without_identity() -> void:
 	http_api.name = "LeaderboardContractOriginalHttpApi"
 	var stub := LocalLeaderboardHttpStub.new()
 	stub.name = "HttpApi"
-	stub.response = {
-		"ok": true,
-		"status": 200,
-		"body": {"entries": [{
-			"rank": 1,
-			"display_name": "Public Name",
-			"grade": "Grade 3",
-			"correct_answers": 7,
-			"student_id": "private-student-id",
-			"parent_id": "private-parent-id",
-			"email": "private@example.test",
-			"session_credential": "private-credential",
-		}]},
-	}
 	get_tree().root.add_child(stub)
-	var result: Dictionary = await remote_sync.request_game_leaderboard()
-	_expect(stub.requests.size() == 1, "One anonymous leaderboard refresh makes exactly one read request.")
-	if not stub.requests.is_empty():
-		_expect(stub.requests[0].get("path", "") == "/api/game/leaderboard", "RemoteSync requests the exact public leaderboard route.")
-		_expect((stub.requests[0].get("params", {}) as Dictionary).is_empty(), "Anonymous leaderboard request carries no identity, session, or query parameters.")
-	var entries: Array = result.get("entries", [])
-	_expect(result.get("ok", false) and entries.size() == 1, "A logged-out player can receive public leaderboard rows.")
-	if not entries.is_empty():
-		_expect(entries[0] == {"rank": 1, "display_name": "Public Name", "grade": "Grade 3", "correct_answers": 7}, "RemoteSync keeps only rank, public name, grade, and canonical score evidence.")
+	var logged_out_result: Dictionary = await remote_sync.request_game_leaderboard()
+	_expect(not logged_out_result.get("ok", false) and (logged_out_result.get("entries", []) as Array).is_empty(), "A logged-out client cannot retrieve student ranking data.")
+	_expect(stub.requests.is_empty(), "Logged-out leaderboard refresh sends no HTTP request.")
+	game_state.student_id = "17000087"
+	game_state.parent_id = "170001"
+	var id_pair_result: Dictionary = await remote_sync.request_game_leaderboard()
+	_expect(not id_pair_result.get("ok", false) and (id_pair_result.get("entries", []) as Array).is_empty(), "A guessable Student/Parent ID pair alone is not treated as server-verified leaderboard authorization.")
+	_expect(stub.requests.is_empty(), "Student/Parent IDs without a short-lived server grant send no HTTP request.")
 	get_tree().root.remove_child(stub)
 	stub.free()
 	http_api.name = "HttpApi"
@@ -124,18 +105,20 @@ func _verify_grade_selector_and_pagination() -> void:
 	await get_tree().process_frame
 	_expect(leaderboard.get_node_or_null("LayoutCanvas/GradeRankingSelector") is OptionButton, "Actual leaderboard scene builds one grade dropdown outside all ranking rows.")
 	_expect(leaderboard.get_node_or_null("LayoutCanvas/SelectGradeLabel") != null, "The grade dropdown has its SELECT GRADE label.")
-	_expect(leaderboard.get_node_or_null("LayoutCanvas/LeaderboardBG/LeaderboardPageControls") != null, "Actual leaderboard scene builds pagination below the table.")
-	_expect(stub.requests.size() == 1 and stub.requests[0].get("path", "") == "/api/game/leaderboard", "Only the existing public global leaderboard request is sent.")
+	_expect(leaderboard.get_node_or_null("LayoutCanvas/LeaderboardPageControls") != null, "Actual leaderboard scene builds pagination below the table.")
+	_expect(stub.requests.is_empty(), "Opening the leaderboard makes no unauthenticated public request.")
 	var grade_selector := leaderboard.get_node("LayoutCanvas/GradeRankingSelector") as OptionButton
 	_expect(grade_selector.item_count == 6 and grade_selector.get_item_text(0) == "Grade 1" and grade_selector.get_item_text(5) == "Grade 6", "The dropdown contains exactly Grade 1 through Grade 6.")
+	var initial_status := String((leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardStatusLabel") as Label).text)
+	_expect(initial_status == "Leaderboard unavailable.", "Unavailable authenticated leaderboard is reported as a service failure, not an empty ranking.")
 	grade_selector.item_selected.emit(3)
 	var unavailable := String((leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardStatusLabel") as Label).text)
 	_expect(unavailable == "Grade 4 rankings are currently unavailable.", "Grade-only API unavailability is concise, child-friendly, and never substitutes global results.")
-	var page_label := leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardPageControls/PageIndicator") as Label
-	var previous := leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardPageControls/PreviousPageButton") as Button
-	var next := leaderboard.get_node("LayoutCanvas/LeaderboardBG/LeaderboardPageControls/NextPageButton") as Button
+	var page_label := leaderboard.get_node("LayoutCanvas/LeaderboardPageControls/PageIndicator") as Label
+	var previous := leaderboard.get_node("LayoutCanvas/LeaderboardPageControls/PreviousPageButton") as Button
+	var next := leaderboard.get_node("LayoutCanvas/LeaderboardPageControls/NextPageButton") as Button
 	_expect(page_label.text == "PAGE 1 / 1" and previous.disabled and next.disabled, "Unavailable grade rankings expose one accurate page and disabled controls.")
-	_expect(stub.requests.size() == 1, "Changing grade does not issue an unsupported grade API request.")
+	_expect(stub.requests.is_empty(), "Changing grade does not issue an unauthenticated or unsupported grade API request.")
 	var synthetic: Array = []
 	for rank in range(1, 13):
 		synthetic.append({"rank": rank, "display_name": "Synthetic Grade 4 %02d" % rank, "grade": "Grade 4", "correct_answers": 200 - rank})
@@ -155,7 +138,7 @@ func _verify_grade_selector_and_pagination() -> void:
 	_expect(int(leaderboard.get("_selected_grade")) == 5 and int(leaderboard.get("_grade_page")) == 0, "Changing grade returns pagination to page 1.")
 	_expect(rows.get_child_count() == 0 and previous.disabled and next.disabled, "A grade without authoritative results clears rows and disables paging.")
 	_expect(page_label.text == "PAGE 1 / 1", "Unverified grades do not claim a second page exists.")
-	_expect(stub.requests.size() == 1, "Synthetic pagination and grade switching make no extra API calls.")
+	_expect(stub.requests.is_empty(), "Synthetic pagination and grade switching make no extra API calls.")
 	root.remove_child(leaderboard)
 	leaderboard.free()
 	root.remove_child(stub)

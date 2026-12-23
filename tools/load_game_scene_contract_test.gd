@@ -43,7 +43,9 @@ func _assert_load_game_scene_contract(scene_path: String) -> void:
 			"Compatibility Load Game scene inherits the canonical scene"
 		)
 		return
-	_assert(source.contains('[node name="DeleteSaveConfirmation" type="ConfirmationDialog" parent="."]'), "Canonical Load Game provides its individual-delete confirmation")
+	_assert(source.contains('[node name="DeleteSaveConfirmation" type="ConfirmationDialog" parent="."'), "Canonical Load Game provides its individual-delete confirmation")
+	_assert(source.contains('[node name="DeleteAllSaveConfirmation" type="ConfirmationDialog" parent="."'), "Canonical Load Game provides its delete-all confirmation")
+	_assert(source.contains('dialog_text = "Delete this save?"') and source.contains('dialog_text = "Delete all saved games? This cannot be undone."'), "Load Game confirmations explain the specific destructive action")
 	_assert(source.contains('[node name="SavesContainer" type="VBoxContainer" parent="TextureRect/SavePanel/MarginContainer/Content/ScrollContainer"'), "Canonical Load Game provides the save-list container")
 	_assert(not source.contains("IdentityGate") and not source.contains("StudentIdInput") and not source.contains("ParentIdInput") and not source.contains("VerifyButton"), "Load Game does not collect Student or Parent credentials outside the established New Game sign-in flow")
 

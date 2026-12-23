@@ -516,6 +516,7 @@ position = Vector2(1174, 176)
 script = ExtResource("22_0r4je")
 quest_ui_path = NodePath("../../CanvasLayer/Panel")
 greeting_message = "Hi! The teacher's house is nearby if you need help."
+npc_display_name = "Lila"
 
 [node name="Area2D" type="Area2D" parent="girl_npc" unique_id=1965730284]
 
@@ -537,6 +538,7 @@ scale = Vector2(0.1, 0.1)
 script = ExtResource("22_0r4je")
 quest_ui_path = NodePath("../../CanvasLayer/Panel")
 greeting_message = "Be careful on the forest road. Bandits have been seen nearby."
+npc_display_name = "Bram"
 
 [node name="Area2D" type="Area2D" parent="NPC/Visual" index="0" unique_id=210634579]
 
@@ -562,6 +564,7 @@ position = Vector2(976.99994, 468.99997)
 script = ExtResource("22_0r4je")
 quest_ui_path = NodePath("../../CanvasLayer/Panel")
 greeting_message = "Welcome to Oakleaf. Everyone here is cheering for you."
+npc_display_name = "Maren"
 
 [node name="Area2D" type="Area2D" parent="villager-female" unique_id=458782454]
 
@@ -588,6 +591,7 @@ position = Vector2(964, 173)
 script = ExtResource("22_0r4je")
 quest_ui_path = NodePath("../../CanvasLayer/Panel")
 greeting_message = "Take your time, young traveler. Think carefully and keep going."
+npc_display_name = "Tavi"
 
 [node name="Area2D" type="Area2D" parent="NPC1/Visual" index="0" unique_id=718996092]
 
@@ -665,7 +669,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 2
 
-[node name="DialoguePanel" type="PanelContainer" parent="CanvasLayer" unique_id=883696786]
+[node name="DialoguePanel" type="Panel" parent="CanvasLayer" unique_id=883696786]
 visible = false
 anchors_preset = -1
 anchor_left = 0.5
@@ -714,6 +718,7 @@ shape = SubResource("RectangleShape2D_0v1wo")
 script = ExtResource("30_taskdialog")
 quest_ui_path = NodePath("../../../CanvasLayer/Panel")
 require_task_index = 2
+speaker_name = "Bandit"
 
 [node name="Bandits2" parent="." unique_id=1778313031 instance=ExtResource("23_p077x")]
 position = Vector2(422, 400)

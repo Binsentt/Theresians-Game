@@ -143,6 +143,7 @@ func interact() -> bool:
 		"source_scene_path": world.scene_file_path,
 		"source_position": source_position,
 		"quest_checkpoint": GameState.current_task_index,
+		"escape_allowed": String(_route.get("encounter_id", "")).contains("bandits"),
 		"question_scope": {"difficulty": String(_route.get("difficulty", ""))},
 	})
 	_present_original_battle.call_deferred(world, battle_scene_path)
@@ -166,7 +167,7 @@ func _present_original_battle(world: Node2D, battle_scene_path: String) -> void:
 		push_error("Unable to instantiate original progression battle scene: %s" % battle_scene_path)
 		return
 	if String(_route.get("encounter_id", "")) == "pinehill_wizard":
-		await _show_progression_dialogue(WIZARD_INTRO_DIALOGUE)
+		await _show_progression_dialogue(WIZARD_INTRO_DIALOGUE, "Wizard")
 	await BATTLE_TRANSITION.play(world)
 	if not is_instance_valid(world):
 		_starting = false
@@ -185,23 +186,27 @@ func _present_original_battle(world: Node2D, battle_scene_path: String) -> void:
 	battle_layer.add_child(battle_scene)
 	GameState.begin_battle(battle_scene)
 	var battle_won: bool = await battle_scene.battle_finished
+	var escaped := battle_scene.has_method("was_escaped_by_player") and bool(battle_scene.call("was_escaped_by_player"))
 	if is_instance_valid(battle_layer):
 		battle_layer.queue_free()
 	if is_instance_valid(world):
 		world.visible = world_was_visible
 	_starting = false
+	if escaped:
+		GameState.record_encounter_escape()
+		return
 	if battle_won:
 		_defeated = true
 		var encounter_id := String(_route.get("encounter_id", ""))
 		var victory_result: Dictionary = GameState.record_encounter_victory()
 		var guard_victory_line := String(PINEHILL_GUARD_VICTORY_DIALOGUES.get(encounter_id, "")).strip_edges()
 		if not guard_victory_line.is_empty():
-			await _show_progression_dialogue([guard_victory_line])
+			await _show_progression_dialogue([guard_victory_line], "Guard")
 		match String(victory_result.get("action", "")):
 			"deep_forest_complete":
 				await _show_progression_dialogue(DEEP_FOREST_COMPLETE_DIALOGUE)
 			"pinehill_bandits_complete":
-				await _show_progression_dialogue(PINEHILL_GUARDS_COMPLETE_DIALOGUE)
+				await _show_progression_dialogue(PINEHILL_GUARDS_COMPLETE_DIALOGUE, "Wizard")
 			"wizard_complete":
 				await _show_wizard_revelation()
 		if _actor != null and is_instance_valid(_actor):
@@ -211,17 +216,17 @@ func _present_original_battle(world: Node2D, battle_scene_path: String) -> void:
 
 
 func _show_wizard_revelation() -> void:
-	await _show_progression_dialogue(WIZARD_REVELATION_DIALOGUE)
+	await _show_progression_dialogue(WIZARD_REVELATION_DIALOGUE, "Wizard")
 
 
-func _show_progression_dialogue(lines: Array[String]) -> void:
+func _show_progression_dialogue(lines: Array[String], speaker_name: String = "") -> void:
 	var world := get_tree().current_scene
 	if world == null:
 		return
 	GameState.push_mode(GameState.GameMode.DIALOGUE)
 	var overlay: CanvasLayer = DIALOGUE_OVERLAY.instantiate()
 	world.add_child(overlay)
-	await overlay.show_lines(lines)
+	await overlay.show_lines(lines, speaker_name)
 	overlay.queue_free()
 	if GameState.get_mode() == GameState.GameMode.DIALOGUE:
 		GameState.pop_mode()

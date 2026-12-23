@@ -11,13 +11,13 @@ var _interact_press_frame: int = -2
 
 @onready var root: Control = $Root
 @onready var movement_margin: Control = $Root/MovementMargin
-@onready var up_button: TouchHoldButton = $Root/MovementMargin/MovementPanel/MovementBox/TopRow/UpButton
-@onready var left_button: TouchHoldButton = $Root/MovementMargin/MovementPanel/MovementBox/MiddleRow/LeftButton
-@onready var right_button: TouchHoldButton = $Root/MovementMargin/MovementPanel/MovementBox/MiddleRow/RightButton
-@onready var down_button: TouchHoldButton = $Root/MovementMargin/MovementPanel/MovementBox/BottomRow/DownButton
+@onready var up_button: TouchHoldButton = $Root/MovementMargin/MovementBox/TopRow/UpButton
+@onready var left_button: TouchHoldButton = $Root/MovementMargin/MovementBox/MiddleRow/LeftButton
+@onready var right_button: TouchHoldButton = $Root/MovementMargin/MovementBox/MiddleRow/RightButton
+@onready var down_button: TouchHoldButton = $Root/MovementMargin/MovementBox/BottomRow/DownButton
 @onready var action_margin: Control = $Root/ActionMargin
-@onready var action_panel: Control = $Root/ActionMargin/ActionPanel
-@onready var interact_button: TouchHoldButton = $Root/ActionMargin/ActionPanel/ActionButton
+@onready var action_panel: Control = $Root/ActionMargin
+@onready var interact_button: TouchHoldButton = $Root/ActionMargin/ActionButton
 
 func _ready() -> void:
 	_connect_direction_button(up_button, InputManager.DIRECTION_UP)

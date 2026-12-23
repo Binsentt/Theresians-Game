@@ -6,6 +6,7 @@ extends AnimatedSprite2D
 
 @export var quest_ui_path: NodePath = NodePath("../CanvasLayer/Panel")
 @export_multiline var greeting_message: String = "Hello traveler! Welcome to our town."
+@export var npc_display_name: String = ""
 
 var _dialogue_active := false
 
@@ -41,7 +42,7 @@ func _run_dialogue() -> void:
 	if quest_ui == null or not quest_ui.has_method("begin_dialogue"):
 		_finish_dialogue()
 		return
-	await quest_ui.begin_dialogue([greeting_message])
+	await quest_ui.begin_dialogue([greeting_message], npc_display_name)
 	_finish_dialogue()
 
 

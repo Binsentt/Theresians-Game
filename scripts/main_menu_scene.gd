@@ -97,6 +97,7 @@ func _initialize_terms_gate() -> void:
 	if persistent_app_acceptance:
 		_terms_required = false
 		_set_gated_controls_enabled(true)
+		_check_android_updates_after_terms()
 		return
 	_terms_required = true
 	_set_gated_controls_enabled(false)
@@ -128,6 +129,15 @@ func _on_terms_gate_accepted() -> void:
 	if is_instance_valid(_terms_gate):
 		_terms_gate.visible = false
 		_terms_gate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_check_android_updates_after_terms()
+
+
+func _check_android_updates_after_terms() -> void:
+	if OS.get_name() != "Android":
+		return
+	var updater := get_node_or_null("/root/AndroidUpdateManager")
+	if updater != null:
+		updater.check_for_update()
 
 
 func _on_terms_gate_cancelled() -> void:

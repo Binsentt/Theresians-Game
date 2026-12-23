@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://bbmygheuchcko"]
 
-[ext_resource type="Texture2D" uid="uid://qei7gjxpciwi" path="res://houses/outside-decor/House.png" id="1_yrwwl"]
+[ext_resource type="Texture2D" uid="uid://dl6vpfxxwvrcw" path="res://houses/outside-decor/House.png" id="1_yrwwl"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_house_blocker"]
 size = Vector2(62, 30)

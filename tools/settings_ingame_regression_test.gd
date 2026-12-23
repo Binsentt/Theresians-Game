@@ -54,6 +54,7 @@ func _run() -> void:
 	GameState.set("_save_directory", _qa_directory)
 	GameState.student_id = QA_STUDENT_ID
 	GameState.parent_id = QA_PARENT_ID
+	_assert(GameState.establish_verified_player_session(QA_STUDENT_ID, QA_PARENT_ID), "Settings synthetic Student/Parent pair is explicitly verified for authenticated Load Game checks")
 	GameState.device_installation_id = "settings-ui-qa-device"
 	GameState.player_name = "Settings QA Student"
 	GameState.grade_level = "Grade 3"
@@ -91,6 +92,7 @@ func _run() -> void:
 	if routes_to_load_list:
 		var manual_save_path := String(GameState.save_manual_game())
 		_assert(manual_save_path.begins_with(_qa_directory + "/"), "Manual save fixture is created only after Settings is open")
+		_assert(GameState.list_saves().size() == 1, "authenticated Settings fixture exposes exactly its one manual save in GameState")
 		_assert(not load_button.disabled, "Creating a visible manual save enables Settings Load Game")
 		await _dispatch_click(settings.get_node("SettingsPopup/TextureRect/LoadGameBtn") as Control)
 		for _frame in range(12):
@@ -99,11 +101,20 @@ func _run() -> void:
 		var load_scene := get_tree().current_scene
 		_assert(load_scene != null and load_scene.scene_file_path == LOAD_SCENE_PATH, "Settings Load opens the canonical Load Game scene")
 		_assert(GameState.student_id == QA_STUDENT_ID and GameState.parent_id == QA_PARENT_ID, "Opening Load Game preserves the authenticated Student identity")
+		var world_picker := load_scene.get_node_or_null("LoadGameWorldPicker") if load_scene != null else null
+		var select_world_button := world_picker.get_node_or_null("OverlayLayer/OverlayRoot/SelectWorldButton") as Button if world_picker != null else null
+		_assert(select_world_button != null, "Settings Load test selects a world through the current Load Game flow")
+		if select_world_button != null:
+			_assert(not select_world_button.disabled, "Load Game world picker enables the synthetic student's available world")
+			select_world_button.pressed.emit()
+			for _frame in range(8):
+				await get_tree().process_frame
 		var saves_container := load_scene.get_node_or_null("TextureRect/SavePanel/MarginContainer/Content/ScrollContainer/SavesContainer") as VBoxContainer
+		print("SETTINGS_LOAD_DIAGNOSTIC verified=%s listed=%d selected_world=%s visible_cards=%d save_path_matches=%s" % [GameState.has_verified_player_session(), GameState.list_saves().size(), str(load_scene.get("_selected_world_key")), saves_container.get_child_count() if saves_container != null else -1, manual_save_path.begins_with(_qa_directory + "/")])
 		_assert(saves_container != null and saves_container.get_child_count() == 1, "Canonical Load Game shows the authenticated Student's one manual save")
 		if saves_container != null and saves_container.get_child_count() == 1:
 			_assert(String(saves_container.get_child(0).get("save_path")).begins_with(_qa_directory + "/"), "Visible Load Game card resolves to the authenticated Student's manual save")
-		_assert_delete_dialogs_themed_and_modal(load_scene)
+		await _assert_delete_dialogs_themed_and_modal(load_scene)
 		var back_button := load_scene.get_node_or_null("Button") as Button
 		_assert(back_button != null, "Canonical Load Game exposes its Back/X button")
 		if back_button != null:
@@ -199,6 +210,9 @@ func _capture_settings_runtime_frame(settings: Control) -> void:
 	if popup == null:
 		return
 	popup.visible = true
+	if DisplayServer.get_name() == "headless":
+		print("SETTINGS_QA_SCREENSHOT_SKIPPED reason=headless_no_rendered_viewport")
+		return
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var action_rects: Array[String] = []
@@ -374,12 +388,16 @@ func _assert_button_and_slider_input_isolation(settings: Control) -> void:
 	_assert(_action_click_counts["SaveBtn"] == 1 and _action_click_counts["ResumeBtn"] == 1 and _action_click_counts["LoadGameBtn"] == 0 and _action_click_counts["ExitBtn"] == 0, "Save click triggers Save only")
 	var save_dialog := settings.get("_save_dialog") as ConfirmationDialog
 	_assert(save_dialog.visible, "Save click opens only the Save confirmation")
+	_assert(save_dialog.get_theme_stylebox("titlebar") is StyleBoxFlat and save_dialog.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, "Save confirmation has its gold titlebar and centered message")
+	await _capture_dialog_screenshot(save_dialog, "save_game_confirmation.png")
 	save_dialog.hide()
 
 	await _dispatch_click(texture_rect.get_node("ExitBtn") as Control)
 	_assert(_action_click_counts["ExitBtn"] == 1 and _action_click_counts["ResumeBtn"] == 1 and _action_click_counts["SaveBtn"] == 1 and _action_click_counts["LoadGameBtn"] == 0, "Exit click triggers Exit only")
 	var exit_dialog := settings.get("_exit_dialog") as ConfirmationDialog
 	_assert(exit_dialog.visible, "Exit click opens only the Exit confirmation")
+	_assert(exit_dialog.get_theme_stylebox("titlebar") is StyleBoxFlat and exit_dialog.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, "Exit confirmation has its gold titlebar and centered message")
+	await _capture_dialog_screenshot(exit_dialog, "exit_game_confirmation.png")
 	exit_dialog.hide()
 
 	var music := texture_rect.get_node("MusicVolume") as HSlider
@@ -515,8 +533,13 @@ func _assert_confirmation_theme_and_modal_flags(settings: Control) -> void:
 		if dialog == null:
 			continue
 		_assert(dialog.exclusive, "%s is modal and blocks controls behind it" % property_name)
+		_assert(dialog.unresizable and dialog.borderless and dialog.transient and dialog.mode == Window.MODE_WINDOWED, "%s has no native move or resize chrome" % property_name)
 		var panel := dialog.get_theme_stylebox("panel")
 		_assert(panel is StyleBoxFlat and (panel as StyleBoxFlat).bg_color.is_equal_approx(Color(0.025, 0.055, 0.16, 1.0)), "%s uses the pixel-fantasy navy panel" % property_name)
+		_assert(dialog.get_theme_stylebox("titlebar") is StyleBoxFlat and dialog.get_theme_stylebox("titlebar_selected") is StyleBoxFlat, "%s replaces the default gray titlebar" % property_name)
+		_assert(dialog.get_label().horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, "%s centers its prompt" % property_name)
+		var cancel_handler := "_on_save_canceled" if property_name == "_save_dialog" else "_on_exit_canceled"
+		_assert(dialog.close_requested.is_connected(Callable(settings, cancel_handler)), "%s window close follows its safe cancel path" % property_name)
 		_assert(dialog.get_theme_font("font") == load("res://Font/PressStart2P.ttf"), "%s uses the game's pixel font" % property_name)
 
 
@@ -561,9 +584,15 @@ func _assert_delete_dialogs_themed_and_modal(load_scene: Node) -> void:
 		if dialog == null:
 			continue
 		_assert(dialog.exclusive, "%s is modal and blocks controls behind it" % path)
+		_assert(dialog.unresizable and dialog.borderless and dialog.transient and dialog.mode == Window.MODE_WINDOWED, "%s is fixed-size without native move or resize chrome" % path)
 		var panel := dialog.get_theme_stylebox("panel")
 		_assert(panel is StyleBoxFlat and (panel as StyleBoxFlat).bg_color.is_equal_approx(Color(0.025, 0.055, 0.16, 1.0)), "%s uses the pixel-fantasy navy panel" % path)
 		_assert(dialog.get_theme_font("font") == load("res://Font/PressStart2P.ttf"), "%s uses the game's pixel font" % path)
+		var was_visible := dialog.visible
+		dialog.visible = true
+		await _capture_dialog_screenshot(dialog, "%s.png" % path.to_snake_case())
+		if not was_visible:
+			dialog.hide()
 
 
 func _function_block(source: String, function_header: String) -> String:
@@ -609,6 +638,21 @@ func _finish() -> void:
 		for failure in _failures:
 			push_error(failure)
 		print("SETTINGS_INGAME_REGRESSION_TEST FAILED checks=%d failures=%d" % [_checks, _failures.size()])
+	if DisplayServer.get_name() == "headless" or OS.get_environment("GODOT_MCP_KEEPALIVE") != "1":
+		get_tree().quit(0 if _failures.is_empty() else 1)
+		return
 	# Keep the MCP debug stream available long enough to read the test report.
 	await get_tree().create_timer(45.0).timeout
 	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
+func _capture_dialog_screenshot(dialog: ConfirmationDialog, file_name: String) -> void:
+	if DisplayServer.get_name() == "headless" or OS.get_environment("DIALOG_QA_CAPTURE") != "1":
+		return
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var output_path := "user://qa_test_artifacts/" + file_name
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_path).get_base_dir())
+	var texture := dialog.get_texture()
+	if texture != null:
+		_assert(texture.get_image().save_png(output_path) == OK, "Actual runtime dialog screenshot saved: %s" % file_name)

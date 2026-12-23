@@ -34,6 +34,12 @@ class QuestionProviderStub extends Node:
 
 
 func _ready() -> void:
+	get_tree().node_added.connect(func(node: Node) -> void:
+		if node is HTTPRequest:
+			node.free()
+			push_error("First Bandit offline fixture rejected a live HTTPRequest node")
+			get_tree().quit(2)
+	)
 	call_deferred("_run")
 
 
@@ -42,6 +48,7 @@ func _run() -> void:
 	_remove_live_transport()
 	_replace_question_provider_with_stub()
 	GameState.current_task_index = 2
+	GameState.grade_level = "Grade 1"
 	GameState.gender = test_gender
 	GameState.student_id = "87654321"
 	GameState.parent_id = "654321"
@@ -61,14 +68,16 @@ func _run() -> void:
 	var panel := oakleaf.get_node_or_null("CanvasLayer/Panel") if oakleaf != null else null
 	var dialogue_panel := oakleaf.get_node_or_null("CanvasLayer/DialoguePanel") as CanvasItem if oakleaf != null else null
 	var dialogue_label := oakleaf.get_node_or_null("CanvasLayer/DialoguePanel/DialogueLabel") as Label if oakleaf != null else null
+	var dialogue_nameplate := oakleaf.get_node_or_null("CanvasLayer/DialogueNameplate") as Label if oakleaf != null else null
 	var player := get_tree().get_first_node_in_group("player_character") as Node2D
 	_assert(trigger != null, "Oakleaf exposes the First Bandit interaction area")
 	_assert(adapter != null, "Oakleaf exposes the First Bandit TaskDialogAdapter")
 	_assert(panel != null, "Oakleaf exposes the canonical CanvasLayer/Panel dialogue host")
 	_assert(dialogue_panel != null and dialogue_label != null, "Oakleaf exposes the shared First Bandit DialoguePanel and label")
+	_assert(dialogue_nameplate != null, "Oakleaf exposes the shared NPC nameplate")
 	_assert(player != null, "Oakleaf project context creates the player")
-	if trigger == null or adapter == null or panel == null or dialogue_panel == null or dialogue_label == null or player == null:
-		_finish()
+	if trigger == null or adapter == null or panel == null or dialogue_panel == null or dialogue_label == null or dialogue_nameplate == null or player == null:
+		await _finish()
 		return
 
 	player.global_position = trigger.global_position
@@ -79,13 +88,14 @@ func _run() -> void:
 	_assert(adapter.can_interact(), "TaskDialogAdapter can interact at the active First Bandit task")
 	_assert(trigger.can_interact(), "Player reaching the First Bandit interaction area enables Interact")
 	if not _failures.is_empty():
-		_finish()
+		await _finish()
 		return
 
 	GameState.battle_started.connect(_on_battle_started)
 	_assert(trigger.interact(), "First Bandit interaction is accepted once")
 	await _wait_frames(2)
 	_assert(dialogue_panel.visible and dialogue_label.visible, "First Bandit dialogue opens through the shared dialogue panel")
+	_assert(dialogue_nameplate.visible and dialogue_nameplate.text == "Bandit", "First Bandit dialogue displays its role-based name at the frame's upper left")
 	_assert(dialogue_label.text == "You want to pass? Solve this first!", "First Bandit renders its existing opening dialogue line before battle")
 	_assert(not trigger.interact(), "A duplicate interaction is rejected while First Bandit dialogue is active")
 	await _advance_dialogue_once()
@@ -133,7 +143,10 @@ func _run() -> void:
 		if event_type in ["task_completed", "quest_completed"] or title == "Task 3 Complete":
 			premature_completion = true
 	_assert(not premature_completion, "First Bandit must not announce Task 3 or Quest 3 complete")
-	_finish()
+	_assert(await _wait_for_adapter_idle(adapter, 2.0), "First Bandit dialogue and battle continuation finish before the test exits")
+	await _wait_frames(2)
+	_assert(await _wait_for_notifications_idle(7.0), "First Bandit quest notifications finish before test shutdown")
+	await _finish()
 
 
 func _promote_to_root() -> void:
@@ -155,10 +168,18 @@ func _replace_question_provider_with_stub() -> void:
 
 
 func _remove_live_transport() -> void:
-	for autoload_name in ["RemoteSync", "HttpApi"]:
-		var live := get_node_or_null("/root/" + autoload_name)
-		if live != null:
-			live.free()
+	# Keep production autoload nodes alive: gameplay_scene.gd still consults
+	# HttpApi during scene startup. Disable their transport instead of freeing a
+	# process-wide singleton underneath the scene being tested.
+	var http_api := get_node_or_null("/root/HttpApi")
+	if http_api != null:
+		http_api.set("base_url", "")
+		http_api.set("local_qa_only", false)
+		http_api.set("android_qa_mode", true)
+		http_api.process_mode = Node.PROCESS_MODE_DISABLED
+	var remote_sync := get_node_or_null("/root/RemoteSync")
+	if remote_sync != null:
+		remote_sync.process_mode = Node.PROCESS_MODE_DISABLED
 
 
 func _load_scene(path: String) -> bool:
@@ -173,8 +194,8 @@ func _load_scene(path: String) -> bool:
 
 
 func _wait_for_battle_transition(timeout_seconds: float) -> bool:
-	var timeout := get_tree().create_timer(timeout_seconds)
-	while timeout.time_left > 0.0:
+	var deadline := Time.get_ticks_msec() + int(timeout_seconds * 1000.0)
+	while Time.get_ticks_msec() < deadline:
 		if _battle_transition_count > 0:
 			return true
 		await get_tree().process_frame
@@ -196,12 +217,35 @@ func _wait_for_question(question: Label) -> bool:
 
 
 func _wait_for_first_bandit_completion(timeout_seconds: float) -> bool:
-	var timeout := get_tree().create_timer(timeout_seconds)
-	while timeout.time_left > 0.0:
+	var deadline := Time.get_ticks_msec() + int(timeout_seconds * 1000.0)
+	while Time.get_ticks_msec() < deadline:
 		if GameState.current_task_index == GameState.OAKLEAF_BANDIT_TASK_INDEX \
 				and GameState.get_current_battle_enemy() == null \
 				and GameState.get_mode() == GameState.GameMode.EXPLORATION:
 			return true
+		await get_tree().process_frame
+	return false
+
+
+func _wait_for_adapter_idle(adapter: Node, timeout_seconds: float) -> bool:
+	var deadline := Time.get_ticks_msec() + int(timeout_seconds * 1000.0)
+	while is_instance_valid(adapter) and bool(adapter.get("_active")) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	return not is_instance_valid(adapter) or not bool(adapter.get("_active"))
+
+
+func _wait_for_notifications_idle(timeout_seconds: float) -> bool:
+	var manager := get_node_or_null("/root/QuestNotificationManager")
+	if manager == null:
+		return true
+	var deadline := Time.get_ticks_msec() + int(timeout_seconds * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if String(manager.call("get_active_notification_key")) == "" \
+				and int(manager.call("get_pending_notification_count")) == 0:
+			await get_tree().process_frame
+			if String(manager.call("get_active_notification_key")) == "" \
+					and int(manager.call("get_pending_notification_count")) == 0:
+				return true
 		await get_tree().process_frame
 	return false
 
@@ -254,11 +298,19 @@ func _finish() -> void:
 			"current_quest": GameState.get_current_quest_text(),
 		}, "\t"))
 		report_file.close()
+	# The real battle transition starts soundtrack playback. Finish its normal
+	# fade before quitting so the regression does not leave an MP3 coroutine or
+	# playback object alive at process teardown.
+	if MusicManager != null:
+		await MusicManager.stop_music()
+	await get_tree().process_frame
 	if _failures.is_empty():
 		print("FIRST_BANDIT_INTERACTION_PROJECT_CONTEXT_TEST PASSED")
-		get_tree().quit(0)
+		# Let the awaited _run coroutine return before shutting down the tree;
+		# immediate quit leaves its GDScriptFunctionState reported as a leak.
+		get_tree().call_deferred("quit", 0)
 		return
 	for failure in _failures:
 		push_error(failure)
 	print("FIRST_BANDIT_INTERACTION_PROJECT_CONTEXT_TEST FAILED")
-	get_tree().quit(1)
+	get_tree().call_deferred("quit", 1)

@@ -51,6 +51,11 @@ func _run() -> void:
 		state.begin_encounter({"encounter_id": "oakleaf_bandit", "retry_count": 2})
 		var victory: Dictionary = state.record_encounter_victory()
 		_expect(bool(victory.get("success", false)) and state.get_active_encounter_context().is_empty(), "Victory should clear retry state without advancing a task itself.")
+		state.begin_encounter({"encounter_id": "oakleaf_zero_lives", "quest_checkpoint": 2})
+		state.current_lives = 0
+		var exhausted_lives_loss: Dictionary = state.record_encounter_loss()
+		_expect(bool(exhausted_lives_loss.get("game_over", false)) and int(exhausted_lives_loss.get("retry_count", 0)) == 1, "Exhausting all hearts ends the encounter immediately instead of returning to a retry with zero lives.")
+		_expect(state.get_active_encounter_context().is_empty() and state.current_task_index == 2, "Zero-life Game Over clears only the battle context and preserves the current task checkpoint.")
 
 		var warnings: Array[int] = []
 		var time_limit_events := [0]

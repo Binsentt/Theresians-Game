@@ -8,6 +8,7 @@ extends Node
 @export var completion_key: String = ""
 @export var mode: String = "task"
 @export var require_task_index: int = -1
+@export var speaker_name: String = ""
 @export var completion_state_key: String = ""
 @export var completion_state_value: bool = true
 
@@ -47,7 +48,7 @@ func _run_dialogue() -> void:
 		_finish_interaction()
 		return
 	if quest_ui.has_method("show_completed_with_dialogue"):
-		await quest_ui.show_completed_with_dialogue()
+		await quest_ui.show_completed_with_dialogue(speaker_name)
 	elif quest_ui.has_method("play_teacher_dialogue"):
 		await quest_ui.play_teacher_dialogue()
 	else:

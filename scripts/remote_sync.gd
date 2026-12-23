@@ -1121,20 +1121,15 @@ func request_end_playtime_session() -> Dictionary:
 
 
 func request_game_leaderboard() -> Dictionary:
-	var http := get_node_or_null("/root/HttpApi")
-	if http == null:
-		return {"ok": false, "status": 0, "error": "Leaderboard service unavailable.", "entries": []}
-	var result: Dictionary = await http.request_get("/api/game/leaderboard")
-	var status := GameState.safe_int_value(result.get("status", 0), 0)
-	if not bool(result.get("ok", false)) or status < 200 or status >= 300:
-		return {"ok": false, "status": status, "error": "Leaderboard unavailable.", "entries": []}
-	var body: Variant = result.get("body", {})
-	var entries: Array = []
-	if body is Dictionary:
-		var raw_entries: Variant = body.get("entries", [])
-		if raw_entries is Array:
-			entries = _sanitize_game_leaderboard_entries(raw_entries)
-	return {"ok": true, "status": status, "entries": entries}
+	# Do not send student/parent identifiers or rely on an active gameplay lease
+	# for leaderboard access. The authenticated, short-lived, read-only server
+	# authorization contract has not been implemented yet, so fail closed.
+	return {
+		"ok": false,
+		"status": 0,
+		"error": "Authenticated Grade 1-6 leaderboard authorization is unavailable.",
+		"entries": [],
+	}
 
 
 func _sanitize_game_leaderboard_entries(raw_entries: Array) -> Array:
@@ -1154,8 +1149,6 @@ func _sanitize_game_leaderboard_entries(raw_entries: Array) -> Array:
 		if raw_entry.has("grade"):
 			entry["grade"] = GameState.safe_text_value(raw_entry.get("grade", ""))
 		sanitized.append(entry)
-	# The game mirrors the canonical website ranking order but only exposes the
-	# approved six public rows. Keep the API order; do not re-rank locally.
 	return sanitized.slice(0, 6)
 
 

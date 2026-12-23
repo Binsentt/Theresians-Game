@@ -51,11 +51,12 @@ func _run() -> void:
 	controls.configure(true)
 	await _wait_frames(3)
 
-	var up_button := controls.get_node_or_null("Root/MovementMargin/MovementPanel/MovementBox/TopRow/UpButton") as Button
-	var right_button := controls.get_node_or_null("Root/MovementMargin/MovementPanel/MovementBox/MiddleRow/RightButton") as Button
-	var action_button := controls.get_node_or_null("Root/ActionMargin/ActionPanel/ActionButton") as Button
+	var up_button := controls.get_node_or_null("Root/MovementMargin/MovementBox/TopRow/UpButton") as Button
+	var right_button := controls.get_node_or_null("Root/MovementMargin/MovementBox/MiddleRow/RightButton") as Button
+	var action_button := controls.get_node_or_null("Root/ActionMargin/ActionButton") as Button
 	_assert(controls.visible, "D-pad is available in exploration mode")
 	_assert(up_button != null and right_button != null and action_button != null, "Mobile D-pad and Interact controls exist")
+	_assert(controls.get_node_or_null("Root/MovementMargin/MovementPanel") == null and controls.get_node_or_null("Root/ActionMargin/ActionPanel") == null, "Owner-approved D-pad and ACT background panels remain absent")
 	_assert(action_button != null and action_button.visible and not action_button.disabled, "Interact is available for an active target")
 
 	if right_button != null:

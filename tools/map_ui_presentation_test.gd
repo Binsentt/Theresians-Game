@@ -24,7 +24,13 @@ func _run() -> void:
 		await _world_dialogue(role)
 	await _timeout_presentation()
 	var failed := checks.filter(func(c: Dictionary) -> bool: return not c.passed).size()
-	var out := FileAccess.open("res://docs/qa/map-ui-presentation-%s.json" % _ui_run_id, FileAccess.WRITE)
+	var output_path := "user://qa_test_artifacts/map-ui-presentation-%s.json" % _ui_run_id
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_path).get_base_dir())
+	var out := FileAccess.open(output_path, FileAccess.WRITE)
+	if out == null:
+		push_error("Could not create the map UI presentation result file.")
+		get_tree().quit(1)
+		return
 	out.store_string(JSON.stringify({"passed": checks.size() - failed, "failed": failed,
 		"checks": checks, "observed": observed, "skipped_viewports": skipped_viewports,
 		"pointer_events": pointer_events, "live_requests": 0}, "\t"))
@@ -111,16 +117,16 @@ func _world_dialogue(role: String) -> void:
 			_expect(absf(rect.position.x - 4.0) < 1.5 and absf(rect.end.x - viewport.x) < 1.5, label + " preserves the full-width Tutorial panel's authored side insets")
 			_expect(rect.position.y >= viewport.y * 0.75 and absf(viewport.y - rect.end.y) < 1.5, label + " preserves the bottom-anchored Tutorial instruction panel")
 		else:
-			_expect(absf(rect.get_center().x - viewport.x * 0.5) < 1.5, label + " horizontally centered")
-			_expect(absf(viewport.y - rect.end.y - 40.0) < 1.5, label + " bottom-center with 40px margin")
+			_expect(absf(rect.position.x - viewport.x * 0.055) < 1.5 and absf(rect.end.x - viewport.x * 0.725) < 1.5,
+				label + " matches the approved left edge while reserving space for the ACT control")
+			_expect(rect.end.x <= act.position.x - viewport.x * 0.04,
+				label + " leaves at least four percent of viewport width between dialogue and the actual ACT control")
+			_expect(absf(rect.position.y - viewport.y * 0.675) < 1.5 and absf(rect.end.y - viewport.y * 0.875) < 1.5,
+				label + " matches the approved fixed lower-panel vertical placement")
 		if role == "Tutorial":
 			_expect(absf(rect.size.y - (viewport.y * 0.215 - 0.1749878)) < 1.5, label + " original Tutorial panel height preserved")
-		elif role == "Civilian":
-			_expect(rect.size.y >= 88.0 and rect.size.y <= 90.0, label + " preserves the civilian panel's authored 88px height plus style insets")
-		elif role == "Bandit":
-			_expect(absf(rect.size.y - 80.0) < 1.5, label + " preserves the compact Bandit interaction panel height")
 		else:
-			_expect(absf(rect.size.y - 126.0) < 1.5, label + " original Teacher dialogue box height preserved")
+			_expect(absf(rect.size.y - viewport.y * 0.20) < 1.5, label + " keeps a fixed 20-percent viewport height")
 		var old_position := player.global_position
 		player.global_position += Vector2(24, 0)
 		await _frames(2)
@@ -161,7 +167,9 @@ func _timeout_presentation() -> void:
 	var heading := panel.get_node("VBoxContainer/Label") as Label
 	var description := panel.get_node("VBoxContainer/Description") as Label
 	var spacer := panel.get_node("VBoxContainer/ContentSpacer") as Control
-	var button := panel.get_node("VBoxContainer/ReturnButton") as Button
+	var buttons_row := panel.get_node("VBoxContainer/ButtonsRow") as HBoxContainer
+	var yes_button := buttons_row.get_node("YesButton") as Button
+	var button := buttons_row.get_node("NoButton") as Button
 	var old_style := panel.get_theme_stylebox("panel")
 	var old_minutes: int = state.playtime_limit_minutes
 	_expect(heading.text == "GAME OVER" and heading.get_theme_font_size("font_size") == 20, "Normal game-over presentation remains original before timeout")
@@ -176,10 +184,11 @@ func _timeout_presentation() -> void:
 		var rect := panel.get_global_rect()
 		var heading_rect := heading.get_global_rect()
 		var description_rect := description.get_global_rect()
-		_expect(rect.size.x <= 460.0 and rect.size.y < 190.0, "Timeout compact panel size at " + str(dimensions))
+		_expect(rect.size.x <= 340.0 and rect.size.y <= 170.0, "Timeout preserves the compact 340x170 panel at " + str(dimensions))
 		_expect(rect.get_center().is_equal_approx(viewport * 0.5), "Timeout preserves center at " + str(dimensions))
-		_expect(heading.get_theme_font_size("font_size") == 16 and description.get_theme_font_size("font_size") == 11 and button.get_theme_font_size("font_size") == 13, "Timeout modest font sizes at " + str(dimensions))
+		_expect(heading.get_theme_font_size("font_size") == 12 and description.get_theme_font_size("font_size") == 11 and button.get_theme_font_size("font_size") == 11, "Timeout text fits the compact panel at modest readable font sizes at " + str(dimensions))
 		_expect(heading.text == "DAILY PLAYTIME COMPLETE" and description.text == "You have reached today's playtime limit.\nYour progress has been saved." and button.text == "RETURN TO MAIN MENU", "Daily-limit modal uses the approved saved-progress wording")
+		_expect(not yes_button.visible and buttons_row.alignment == BoxContainer.ALIGNMENT_CENTER, "Daily-limit modal cannot retry and centers its single safe action")
 		var button_rect := button.get_global_rect()
 		_expect(button.is_visible_in_tree() and not button.disabled and rect.encloses(button_rect), "Timeout Return button is visible, enabled, and contained by its panel at " + str(dimensions))
 		_expect(overlay.z_index >= 100 and overlay.mouse_filter == Control.MOUSE_FILTER_STOP, "Game-over modal draws above and blocks background HUD interaction at " + str(dimensions))
@@ -205,6 +214,8 @@ func _capture_ui(label: String) -> void:
 		print("UI_CAPTURE_SKIPPED=headless label=" + label)
 		return
 	if await _wait_for_rendered_frame():
-		get_viewport().get_texture().get_image().save_png("res://docs/qa/map-ui-%s-%s.png" % [_ui_run_id, label])
+		var screenshot_path := "user://qa_test_artifacts/map-ui-%s-%s.png" % [_ui_run_id, label]
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(screenshot_path).get_base_dir())
+		get_viewport().get_texture().get_image().save_png(screenshot_path)
 	else:
 		print("UI_CAPTURE_SKIPPED=no-rendered-frame label=" + label)

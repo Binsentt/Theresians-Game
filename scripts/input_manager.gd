@@ -6,7 +6,17 @@ const DIRECTION_LEFT := "left"
 const DIRECTION_RIGHT := "right"
 const DIRECTION_UP := "up"
 const DIRECTION_DOWN := "down"
+const ACTION_MOVE_LEFT: StringName = &"ui_left"
+const ACTION_MOVE_RIGHT: StringName = &"ui_right"
+const ACTION_MOVE_UP: StringName = &"ui_up"
+const ACTION_MOVE_DOWN: StringName = &"ui_down"
 const ACTION_INTERACT: StringName = &"interact"
+const DIRECTION_ACTIONS := {
+	DIRECTION_LEFT: ACTION_MOVE_LEFT,
+	DIRECTION_RIGHT: ACTION_MOVE_RIGHT,
+	DIRECTION_UP: ACTION_MOVE_UP,
+	DIRECTION_DOWN: ACTION_MOVE_DOWN,
+}
 
 var movement_vector: Vector2 = Vector2.ZERO
 var interact_pressed: bool = false
@@ -17,8 +27,19 @@ var _mobile_left: bool = false
 var _mobile_right: bool = false
 var _mobile_up: bool = false
 var _mobile_down: bool = false
+var _keyboard_left: bool = false
+var _keyboard_right: bool = false
+var _keyboard_up: bool = false
+var _keyboard_down: bool = false
 var _mobile_interact_pressed: bool = false
 var _interact_edge_frame: int = -1
+var _direction_press_sequence: int = 0
+var _direction_press_order := {
+	DIRECTION_LEFT: 0,
+	DIRECTION_RIGHT: 0,
+	DIRECTION_UP: 0,
+	DIRECTION_DOWN: 0,
+}
 
 
 func _ready() -> void:
@@ -54,6 +75,18 @@ func _connect_lifecycle_signals() -> void:
 		scene_tree.scene_changed.connect(_on_scene_changed)
 
 func _input(event: InputEvent) -> void:
+	if not is_input_locked():
+		var is_key_echo := event is InputEventKey and (event as InputEventKey).echo
+		if not is_key_echo:
+			for direction in DIRECTION_ACTIONS:
+				var action: StringName = DIRECTION_ACTIONS[direction]
+				if not InputMap.has_action(action):
+					continue
+				if event.is_action_pressed(action):
+					_set_keyboard_direction(direction, true)
+				elif event.is_action_released(action):
+					_set_keyboard_direction(direction, false)
+
 	# Capture short keyboard taps even when both events arrive between frames.
 	if not is_input_locked() and event.is_action(ACTION_INTERACT):
 		_update_interact_state()
@@ -64,7 +97,8 @@ func _process(_delta: float) -> void:
 		clear_mobile_state()
 		return
 
-	movement_vector = _get_mobile_vector()
+	_sync_keyboard_directions()
+	movement_vector = _get_movement_vector()
 	if Engine.get_process_frames() > _interact_edge_frame + 1:
 		interact_just_pressed = false
 	_update_interact_state()
@@ -100,6 +134,14 @@ func set_mobile_direction(direction: StringName, held: bool) -> void:
 		return
 
 	match String(direction):
+		DIRECTION_LEFT, DIRECTION_RIGHT, DIRECTION_UP, DIRECTION_DOWN:
+			_set_mobile_direction(String(direction), held)
+
+func _set_mobile_direction(direction: String, held: bool) -> void:
+	var was_held := _mobile_direction_is_held(direction)
+	if was_held == held:
+		return
+	match direction:
 		DIRECTION_LEFT:
 			_mobile_left = held
 		DIRECTION_RIGHT:
@@ -108,6 +150,61 @@ func set_mobile_direction(direction: StringName, held: bool) -> void:
 			_mobile_up = held
 		DIRECTION_DOWN:
 			_mobile_down = held
+	if held:
+		_record_direction_press(direction)
+
+func _set_keyboard_direction(direction: String, held: bool) -> void:
+	var was_held := _keyboard_direction_is_held(direction)
+	if was_held == held:
+		return
+	match direction:
+		DIRECTION_LEFT:
+			_keyboard_left = held
+		DIRECTION_RIGHT:
+			_keyboard_right = held
+		DIRECTION_UP:
+			_keyboard_up = held
+		DIRECTION_DOWN:
+			_keyboard_down = held
+	if held:
+		_record_direction_press(direction)
+
+func _record_direction_press(direction: String) -> void:
+	_direction_press_sequence += 1
+	_direction_press_order[direction] = _direction_press_sequence
+
+func _sync_keyboard_directions() -> void:
+	for direction in DIRECTION_ACTIONS:
+		var action: StringName = DIRECTION_ACTIONS[direction]
+		var held := InputMap.has_action(action) and Input.is_action_pressed(action)
+		_set_keyboard_direction(direction, held)
+
+func _mobile_direction_is_held(direction: String) -> bool:
+	match direction:
+		DIRECTION_LEFT:
+			return _mobile_left
+		DIRECTION_RIGHT:
+			return _mobile_right
+		DIRECTION_UP:
+			return _mobile_up
+		DIRECTION_DOWN:
+			return _mobile_down
+	return false
+
+func _keyboard_direction_is_held(direction: String) -> bool:
+	match direction:
+		DIRECTION_LEFT:
+			return _keyboard_left
+		DIRECTION_RIGHT:
+			return _keyboard_right
+		DIRECTION_UP:
+			return _keyboard_up
+		DIRECTION_DOWN:
+			return _keyboard_down
+	return false
+
+func _direction_is_held(direction: String) -> bool:
+	return _mobile_direction_is_held(direction) or _keyboard_direction_is_held(direction)
 
 func set_mobile_interact_pressed(held: bool) -> void:
 	if is_input_locked():
@@ -150,10 +247,25 @@ func unlock_input(reason: String = "global") -> void:
 func is_input_locked() -> bool:
 	return not _input_lock_reasons.is_empty()
 
-func _get_mobile_vector() -> Vector2:
-	var x_axis: float = float(_mobile_right) - float(_mobile_left)
-	var y_axis: float = float(_mobile_down) - float(_mobile_up)
-	return Vector2(x_axis, y_axis).limit_length(1.0)
+# Keep walking cardinal: the most recently pressed held direction wins, and an
+# older held direction resumes when that newer direction is released.
+func _get_movement_vector() -> Vector2:
+	var selected_direction := ""
+	var selected_order := -1
+	for direction in DIRECTION_ACTIONS:
+		if _direction_is_held(direction) and int(_direction_press_order[direction]) > selected_order:
+			selected_direction = direction
+			selected_order = int(_direction_press_order[direction])
+	match selected_direction:
+		DIRECTION_LEFT:
+			return Vector2.LEFT
+		DIRECTION_RIGHT:
+			return Vector2.RIGHT
+		DIRECTION_UP:
+			return Vector2.UP
+		DIRECTION_DOWN:
+			return Vector2.DOWN
+	return Vector2.ZERO
 
 func _on_game_mode_changed(_previous_mode: Variant, current_mode: Variant) -> void:
 	if current_mode == GameState.GameMode.DIALOGUE:

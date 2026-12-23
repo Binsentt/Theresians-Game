@@ -63,15 +63,16 @@ func _run() -> void:
 	if not lease_method_available:
 		_finish()
 		return
-	await _verify_successful_registration_with_a_real_lease_parser()
-	await _verify_failed_lease_stays_on_the_form()
+	var success_flow_reached_gameplay := await _verify_successful_registration_with_a_real_lease_parser()
+	if success_flow_reached_gameplay:
+		await _verify_failed_lease_stays_on_the_form()
 	_finish()
 
 
-func _verify_successful_registration_with_a_real_lease_parser() -> void:
+func _verify_successful_registration_with_a_real_lease_parser() -> bool:
 	var wizard := await _open_name_grade_step()
 	if wizard == null:
-		return
+		return false
 	var stub := http_api as Node
 	stub.set("respond_with_lease", true)
 	# This is a clean new-registration flow. A session ID without its
@@ -105,14 +106,22 @@ func _verify_successful_registration_with_a_real_lease_parser() -> void:
 	_assert(String(start_payload.get("grade_level", "")) == "Grade 3", "Start sends the canonical Grade rather than a player-entered replacement")
 	_assert(String(start_payload.get("section", "")) == "", "a nullable canonical Section is represented as an empty client field and is not invented")
 
-	_assert(await _wait_for_scene(LOADING_SCENE, 240), "a valid lease starts the loading transition")
-	_assert(await _wait_for_scene(PLAYER_HOUSE_SCENE, 480), "a valid lease reaches Player House")
+	var loading_scene_reached := await _wait_for_scene(LOADING_SCENE, 240)
+	# A cold headless asset import can take longer than the old eight-second
+	# frame budget. Keep the same scene-arrival assertion with a bounded 40s cap.
+	var player_house_reached := await _wait_for_scene(PLAYER_HOUSE_SCENE, 2400)
+	_assert(loading_scene_reached, "a valid lease starts the loading transition")
+	_assert(player_house_reached, "a valid lease reaches Player House")
 	_assert(int(remote_sync.get("_current_playtime_session_id")) == 9001, "RemoteSync retains the server-issued session ID")
 	_assert(not String(remote_sync.get("_current_playtime_session_credential")).is_empty(), "RemoteSync retains the server-issued lease credential")
+	var remaining_after_new_game := float(game_state.get("playtime_remaining_seconds"))
+	_assert(remaining_after_new_game <= 2820.0 and remaining_after_new_game > 2700.0, "New Game retains the server-authoritative 47 minutes remaining after 13 minutes of prior daily use")
+	_assert(int(game_state.get("playtime_limit_minutes")) == 60, "New Game does not replace the configured daily playtime limit")
 	_assert(String(game_state.get("student_id")) == "00123456", "GameState finalizes the validated Student ID")
 	_assert(String(game_state.get("parent_id")) == "654321", "GameState finalizes the validated Parent ID")
 	_assert(int(game_state.get("learning_cycle_version")) == 2, "New Game retains the newer playtime-start learning-cycle version instead of the earlier profile-check version")
 	_assert(String(game_state.get("learning_cycle_started_at")) == "2030-01-01T00:00:00.000Z", "New Game retains the playtime-start learning-cycle boundary through finalization")
+	return player_house_reached
 
 
 func _verify_failed_lease_stays_on_the_form() -> void:
@@ -180,6 +189,16 @@ func _wait_for_scene(expected_path: String, timeout_frames: int) -> bool:
 		if current_scene != null and current_scene.scene_file_path == expected_path:
 			return true
 		await create_timer(0.01).timeout
+	var current_path := "<none>" if current_scene == null else current_scene.scene_file_path
+	var detail := "current_scene=%s" % current_path
+	if current_scene != null and current_scene.scene_file_path == LOADING_SCENE:
+		var error_panel := current_scene.get_node_or_null("ErrorPanel") as Control
+		var error_message := current_scene.get_node_or_null("ErrorPanel/MarginContainer/Content/ErrorMessage") as Label
+		var destination := String(current_scene.get("destination_scene"))
+		var loading := bool(current_scene.get("_resource_load_in_progress"))
+		var load_status := ResourceLoader.load_threaded_get_status(destination) if not destination.is_empty() else -1
+		detail += " loading_destination=%s resource_load_in_progress=%s threaded_status=%s loading_error_visible=%s loading_error=%s" % [destination, str(loading), str(load_status), str(error_panel.visible if error_panel != null else false), error_message.text if error_message != null else ""]
+	print("SCENE_WAIT_DIAGNOSTIC expected=%s %s" % [expected_path, detail])
 	failures.append("Expected scene was not reached: %s" % expected_path)
 	return false
 

@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://c386sybra4pqu"]
 
 [ext_resource type="Script" uid="uid://cj08not6bd0ig" path="res://player/player_male.gd" id="1_kv1g6"]
-[ext_resource type="Texture2D" uid="uid://bygk5cchm7fuj" path="res://player/male.png" id="2_6nqxs"]
+[ext_resource type="Texture2D" uid="uid://4546uxivqpna" path="res://player/male.png" id="2_6nqxs"]
 [ext_resource type="Script" uid="uid://co10ociwa4oc1" path="res://scripts/player_camera.gd" id="3_camera"]
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_vxve3"]

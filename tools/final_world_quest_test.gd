@@ -379,7 +379,7 @@ func _timeout_return() -> void:
 	_expect(hud.get_node("GameOverOverlay").visible, "Battle timeout keeps the existing return modal visible")
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("res://docs/qa/2026-09-07-final-battle-timeout.png")
-	var return_button := hud.get_node("GameOverOverlay/PanelContainer/VBoxContainer/ReturnButton") as Button
+	var return_button := hud.get_node("GameOverOverlay/PanelContainer/VBoxContainer/ButtonsRow/NoButton") as Button
 	var presses := [0]
 	return_button.pressed.connect(func() -> void: presses[0] += 1)
 	await _click_control(return_button)

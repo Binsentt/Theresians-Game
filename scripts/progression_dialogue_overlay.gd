@@ -2,8 +2,11 @@ extends CanvasLayer
 
 signal dialogue_closed
 
+const DIALOGUE_PAGINATOR := preload("res://scripts/dialogue_paginator.gd")
+
 @onready var panel: Control = $DialoguePanel
-@onready var label: Label = $DialoguePanel/DialogueContent/DialogueLabel
+@onready var label: Label = $DialoguePanel/DialogueLabel
+@onready var speaker_label: Label = $DialoguePanel/DialogueNameplate/SpeakerNameLabel
 
 var _lines: Array[String] = []
 var _line_index := 0
@@ -75,16 +78,18 @@ func _finish_dialogue(completed: bool) -> void:
 	dialogue_closed.emit()
 
 
-func show_lines(lines: Array) -> bool:
-	_lines.clear()
-	for value in lines:
-		var line := String(value).strip_edges()
-		if not line.is_empty():
-			_lines.append(line)
+func show_lines(lines: Array, speaker_name: String = "") -> bool:
+	var font := label.get_theme_font("font")
+	var font_size := label.get_theme_font_size("font_size")
+	var panel_width_ratio := panel.anchor_right - panel.anchor_left
+	var available_width := maxf(80.0, get_viewport().get_visible_rect().size.x * panel_width_ratio - 56.0)
+	_lines = DIALOGUE_PAGINATOR.paginate_lines(lines, font, font_size, available_width, 2, speaker_name)
 	if _lines.is_empty():
 		_finish_dialogue(false)
 		return false
 	_line_index = 0
+	speaker_label.text = speaker_name.strip_edges()
+	speaker_label.visible = not speaker_label.text.is_empty()
 	_await_release = true
 	_pointer_held = false
 	_last_advance_frame = -1

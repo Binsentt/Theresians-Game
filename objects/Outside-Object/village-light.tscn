@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://c34pe7vaeqrbs"]
 
-[ext_resource type="Texture2D" uid="uid://8t8ojngv4xk6" path="res://Village/MetroCIty/village-light.png" id="1_sbgxv"]
+[ext_resource type="Texture2D" uid="uid://6gtmjdxw0e0f" path="res://Village/MetroCIty/village-light.png" id="1_sbgxv"]
 [ext_resource type="Script" uid="uid://db0bq6yqtwh2w" path="res://scripts/outside_object_prop.gd" id="2_script"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_village_light"]

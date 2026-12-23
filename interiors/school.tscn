@@ -870,7 +870,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 2
 
-[node name="DialoguePanel" type="PanelContainer" parent="CanvasLayer" unique_id=485766938]
+[node name="DialoguePanel" type="Panel" parent="CanvasLayer" unique_id=485766938]
 visible = false
 anchors_preset = -1
 anchor_left = 0.5

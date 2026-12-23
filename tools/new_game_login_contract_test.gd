@@ -35,6 +35,12 @@ func _run() -> void:
 	if not local_qa_guard:
 		_finish()
 		return
+	var qa_artifact_dir := ProjectSettings.globalize_path("user://qa_test_artifacts")
+	var qa_artifact_dir_ready := DirAccess.make_dir_recursive_absolute(qa_artifact_dir) == OK or DirAccess.dir_exists_absolute(qa_artifact_dir)
+	_expect(qa_artifact_dir_ready, "login contract creates only its isolated QA artifact directory")
+	if not qa_artifact_dir_ready:
+		_finish()
+		return
 	_terms_qa_acceptance_path = "user://qa_test_artifacts/terms_startup_flow_test_new_game_login_%d.json" % Time.get_ticks_usec()
 	var terms_path_selected := _state.has_method("set_terms_app_acceptance_path_for_qa") \
 		and bool(_state.call("set_terms_app_acceptance_path_for_qa", _terms_qa_acceptance_path))
@@ -89,11 +95,12 @@ func _verify_current_eight_digit_pair_and_tutorial() -> void:
 	_expect(name_label_to_field > 0.0 and absf(name_label_to_field - grade_label_to_field) <= 1.0 and absf(name_label_rect.size.y - grade_label_rect.size.y) <= 1.0, "Grade label and field use the same visible spacing and label height as Student Name.")
 	_expect(absf(name_rect.position.x - grade_rect.position.x) <= 1.0 and absf(name_rect.size.x - grade_rect.size.x) <= 1.0, "Student Name and Grade fields retain matching horizontal alignment and width.")
 	_expect(absf(name_rect.size.y - grade_rect.size.y) <= 2.0 and name_input.editable == false and grade_display.editable == false, "Read-only fields retain matching compact heights.")
-	await RenderingServer.frame_post_draw
-	var screenshot_dir := ProjectSettings.globalize_path("user://qa_test_artifacts")
-	DirAccess.make_dir_recursive_absolute(screenshot_dir)
-	var screenshot_error := get_viewport().get_texture().get_image().save_png(screenshot_dir.path_join("new_game_grade_field_spacing.png"))
-	_expect(screenshot_error == OK, "Student Name and Grade spacing screenshot is saved under user-only QA artifacts.")
+	await get_tree().process_frame
+	var profile_screenshot_saved := await _capture_qa_screenshot("new_game_grade_field_spacing.png")
+	if DisplayServer.get_name() == "headless":
+		print("NEW_GAME_VISUAL_CAPTURE=SKIPPED reason=headless_renderer")
+	else:
+		_expect(profile_screenshot_saved, "Student Name and Grade spacing screenshot is saved under user-only QA artifacts.")
 	var grade_buttons_hidden := true
 	for grade_index in range(1, 7):
 		var grade_button := wizard.get_node("NameGradeSelect/Grade%d" % grade_index) as BaseButton
@@ -144,20 +151,56 @@ func _verify_current_eight_digit_pair_and_tutorial() -> void:
 	if tutorial_npc != null and tutorial_npc.has_method("start_tutorial"):
 		tutorial_npc.call("start_tutorial")
 	await get_tree().process_frame
-	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
 	var tutorial_panel := get_tree().current_scene.get_node_or_null("CanvasLayer/Panel") as Control
 	_expect(tutorial_panel != null and tutorial_panel.visible, "the Player House tutorial dialogue is visible after the real New Game transition")
 	if tutorial_panel != null:
 		_expect(tutorial_panel.is_in_group("dialogue_ui"), "the shared HUD recognizes the Player House tutorial panel as dialogue")
 		var tutorial_next := tutorial_panel.get_node_or_null("Button") as BaseButton
-		_expect(tutorial_next != null and not tutorial_next.visible and tutorial_next.disabled, "the redundant tutorial NEXT button remains hidden and disabled")
+		_expect(tutorial_next != null and tutorial_next.visible and not tutorial_next.disabled, "the tutorial NEXT button is visible and enabled for progressing its dialogue")
+		var tutorial_text_label := tutorial_panel.get_node_or_null("TextLabel") as Label
+		_expect(tutorial_text_label != null and tutorial_text_label.text.begins_with("Welcome, student."), "the first tutorial page displays its welcome dialogue")
+		print("TUTORIAL_CAPTURE_STATE step=%d panel_visible=%s next_visible=%s next_disabled=%s dialogue_characters=%d" % [int(tutorial_npc.get("step")), str(tutorial_panel.visible), str(tutorial_next != null and tutorial_next.visible), str(tutorial_next == null or tutorial_next.disabled), tutorial_text_label.text.length() if tutorial_text_label != null else 0])
 		var game_hud := get_tree().root.find_child("GameHUD", true, false) as CanvasLayer
 		var location_panel := game_hud.get("_location_panel") as Control if game_hud != null else null
 		_expect(location_panel != null and not location_panel.visible, "Current Location is hidden during the active tutorial dialogue")
-		var tutorial_artifacts := ProjectSettings.globalize_path("user://qa_test_artifacts")
-		DirAccess.make_dir_recursive_absolute(tutorial_artifacts)
-		var tutorial_capture_error := get_viewport().get_texture().get_image().save_png(tutorial_artifacts.path_join("tutorial_teacher_dialogue.png"))
-		_expect(tutorial_capture_error == OK, "the actual New Game tutorial dialogue screenshot is saved under user-only QA artifacts")
+		var teacher_portrait := tutorial_panel.get_node_or_null("NPCImage") as TextureRect
+		var experience_panel := game_hud.get("_experience_panel") as Control if game_hud != null else null
+		if teacher_portrait != null and experience_panel != null:
+			var portrait_rect := teacher_portrait.get_global_rect()
+			var experience_rect := experience_panel.get_global_rect()
+			_expect(is_equal_approx(teacher_portrait.scale.x, 26.053186) and is_equal_approx(teacher_portrait.scale.y, 3.8579047), "Teacher portrait retains its original approved scale")
+			_expect(portrait_rect.position.x >= experience_rect.end.x + 12.0 and not portrait_rect.intersects(experience_rect), "Teacher portrait sits beside the Level/EXP panel without overlap")
+		else:
+			_expect(false, "Teacher portrait and Level/EXP panel are available for layout validation")
+		var tutorial_screenshot_saved := await _capture_qa_screenshot("tutorial_teacher_dialogue.png")
+		if DisplayServer.get_name() == "headless":
+			print("TUTORIAL_VISUAL_CAPTURE=SKIPPED reason=headless_renderer")
+		else:
+			_expect(tutorial_screenshot_saved, "the actual New Game tutorial dialogue screenshot is saved under user-only QA artifacts")
+		if tutorial_next != null:
+			await _press(tutorial_next)
+			_expect(int(tutorial_npc.get("step")) == 1 and (tutorial_panel.get_node("TextLabel") as Label).text == "Use T pad buttons to move.", "the tutorial NEXT button advances to the movement instruction")
+			for expected_step in range(2, 8):
+				_expect(tutorial_next.visible and not tutorial_next.disabled, "tutorial NEXT remains usable at dialogue step %d" % expected_step)
+				await _press(tutorial_next)
+				_expect(int(tutorial_npc.get("step")) == expected_step, "tutorial NEXT advances to dialogue step %d" % expected_step)
+			await _press(tutorial_next)
+			_expect(not tutorial_panel.visible and not _state.is_tutorial_active(), "the final tutorial NEXT dismisses dialogue and completes the tutorial activity")
+			var mobile_controls := get_tree().current_scene.get_node_or_null("MobileControls") as CanvasLayer
+			if mobile_controls != null and mobile_controls.has_method("configure"):
+				mobile_controls.call("configure", true)
+				await get_tree().process_frame
+				var movement_controls := mobile_controls.get_node_or_null("Root/MovementMargin") as Control
+				var action_margin := mobile_controls.get_node_or_null("Root/ActionMargin") as Control
+				var action_button := mobile_controls.get_node_or_null("Root/ActionMargin/ActionButton") as BaseButton
+				_expect(get_tree().root.get_node_or_null("InputManager") != null and not bool(get_tree().root.get_node("InputManager").call("is_input_locked")) and mobile_controls.visible and movement_controls != null and movement_controls.visible and action_button != null and action_button.visible and not action_button.disabled, "movement and interaction controls restore after tutorial dismissal")
+				_expect(movement_controls != null and movement_controls.get_node_or_null("MovementPanel") == null and action_margin != null and action_margin.get_node_or_null("ActionPanel") == null, "owner-approved D-pad and ACT backgrounds remain removed")
+				var controls_screenshot_saved := await _capture_qa_screenshot("tutorial_controls_restored.png")
+				if DisplayServer.get_name() != "headless":
+					_expect(controls_screenshot_saved, "the restored D-pad and ACT runtime screenshot is saved under user-only QA artifacts")
+			else:
+				_expect(false, "Player House includes the canonical mobile controls for tutorial restoration")
 	_expect(String(_state.student_id) == _current_student_id and String(_state.parent_id) == "654321", "canonical linked identity is committed to GameState")
 	_expect(_remote.requests.size() == 1, "duplicate world START activations create only one playtime request")
 
@@ -365,6 +408,22 @@ func _remove_local_fixture(path: String) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
+func _capture_qa_screenshot(file_name: String) -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false
+	await RenderingServer.frame_post_draw
+	var viewport_texture := get_viewport().get_texture()
+	if viewport_texture == null:
+		return false
+	var image := viewport_texture.get_image()
+	if image == null or image.is_empty():
+		return false
+	var screenshot_dir := ProjectSettings.globalize_path("user://qa_test_artifacts")
+	if DirAccess.make_dir_recursive_absolute(screenshot_dir) != OK and not DirAccess.dir_exists_absolute(screenshot_dir):
+		return false
+	return image.save_png(screenshot_dir.path_join(file_name)) == OK
+
+
 func _validation_text(wizard: Node) -> String:
 	var label := wizard.get_node("ValidationPanel/MarginContainer/ValidationLabel") as Label
 	return label.text
@@ -377,7 +436,10 @@ func _press(button: BaseButton) -> void:
 
 
 func _click_label_center(button: BaseButton) -> Dictionary:
-	await RenderingServer.frame_post_draw
+	if DisplayServer.get_name() == "headless":
+		await get_tree().process_frame
+	else:
+		await RenderingServer.frame_post_draw
 	var label := button.get_node("Label") as Control
 	var position := label.get_global_transform_with_canvas() * (label.size / 2.0)
 	var record := {

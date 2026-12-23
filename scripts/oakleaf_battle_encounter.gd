@@ -178,6 +178,7 @@ func _present_dialogue_then_battle(world: Node2D, battle_scene_path: String, sou
 		"source_scene_path": world.scene_file_path,
 		"source_position": source_position,
 		"quest_checkpoint": GameState.current_task_index,
+		"escape_allowed": not String(_route.get("encounter_id", "")).ends_with("boss_bandit"),
 		"question_scope": {},
 	})
 	_present_original_battle.call_deferred(world, battle_scene_path)
@@ -218,11 +219,16 @@ func _present_original_battle(world: Node2D, battle_scene_path: String) -> void:
 	GameState.begin_battle(battle_scene)
 
 	var battle_won: bool = await battle_scene.battle_finished
+	var escaped := battle_scene.has_method("was_escaped_by_player") and bool(battle_scene.call("was_escaped_by_player"))
 	if is_instance_valid(battle_layer):
 		battle_layer.queue_free()
 	if is_instance_valid(world):
 		world.visible = world_was_visible
 	_starting = false
+	if escaped:
+		var escape_result: Dictionary = GameState.record_encounter_escape()
+		if bool(escape_result.get("success", false)):
+			return
 	if battle_won:
 		_defeated = true
 		var encounter_id := String(_route.get("encounter_id", ""))
@@ -243,7 +249,7 @@ func _show_oakleaf_dialogue(world: Node2D, lines: Array) -> bool:
 		return false
 	_boss_dialogue_active = true
 	GameState.push_mode(GameState.GameMode.DIALOGUE)
-	await quest_ui.call("begin_dialogue", lines)
+	await quest_ui.call("begin_dialogue", lines, "Boss Bandit")
 	if _boss_dialogue_active and GameState.get_mode() == GameState.GameMode.DIALOGUE:
 		GameState.pop_mode()
 	_boss_dialogue_active = false

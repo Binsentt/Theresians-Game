@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://b62umhgfwqjyp"]
+[gd_scene load_steps=30 format=3 uid="uid://b62umhgfwqjyp"]
 
 [ext_resource type="Texture2D" uid="uid://g2muc8pyh7m7" path="res://Images/Background-Menu.png" id="1_wu84c"]
 [ext_resource type="FontFile" uid="uid://e1m7150gckir" path="res://Font/PressStart2P.ttf" id="2_8ln24"]

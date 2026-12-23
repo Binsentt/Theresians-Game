@@ -4,6 +4,7 @@ extends AnimatedSprite2D
 ## Quest-critical NPCs keep their existing adapters and are not routed here.
 
 @export var quest_ui_path: NodePath = NodePath("../../CanvasLayer/Panel")
+@export var npc_display_name: String = ""
 @export_multiline var greeting_message: String = ""
 @export_multiline var greeting_before_wizard: String = ""
 @export_multiline var greeting_after_wizard: String = ""
@@ -17,7 +18,9 @@ func can_interact() -> bool:
 	var input_manager := get_node_or_null("/root/InputManager")
 	if input_manager != null and input_manager.has_method("is_input_locked") and bool(input_manager.call("is_input_locked")):
 		return false
-	return _get_quest_ui() != null
+	# Some supported worlds intentionally have no QuestUI host; _run_dialogue
+	# falls back to the shared progression overlay there.
+	return get_tree().current_scene != null
 
 
 func interact() -> bool:
@@ -37,10 +40,23 @@ func show_dialogue() -> void:
 
 func _run_dialogue() -> void:
 	var quest_ui := _get_quest_ui()
-	if quest_ui == null or not quest_ui.has_method("begin_dialogue"):
-		_finish_dialogue()
-		return
-	await quest_ui.begin_dialogue([_resolved_greeting_message()])
+	var greeting := _resolved_greeting_message()
+	if quest_ui != null and quest_ui.has_method("begin_dialogue") \
+			and quest_ui.get("dialogue_panel") != null:
+		await quest_ui.begin_dialogue([greeting], npc_display_name)
+	else:
+		# City and Pinehill use this shared greeting interaction without the older
+		# Oakleaf QuestUI host. Reuse the existing fantasy dialogue overlay so the
+		# interaction still renders and remains dismissible on those maps.
+		var world := get_tree().current_scene
+		if world == null:
+			_finish_dialogue()
+			return
+		var overlay := load("res://ui/progression_dialogue_overlay.tscn").instantiate() as CanvasLayer
+		world.add_child(overlay)
+		await overlay.call("show_lines", [greeting], npc_display_name)
+		if is_instance_valid(overlay):
+			overlay.queue_free()
 	_finish_dialogue()
 
 

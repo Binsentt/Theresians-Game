@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://gjjd0hjmuxpe"]
 
-[ext_resource type="Texture2D" uid="uid://doojx1ucow5me" path="res://Furniture_pixel_art_assets/Prefabs/room furni/Furniture_props_23.png" id="1_pcpp2"]
+[ext_resource type="Texture2D" uid="uid://bone6jfh85ehq" path="res://Furniture_pixel_art_assets/Prefabs/room furni/Furniture_props_23.png" id="1_pcpp2"]
 
 [node name="designtree" type="Sprite2D" unique_id=2120462004]
 scale = Vector2(0.3, 0.3)

@@ -1,12 +1,26 @@
 extends "res://tools/tutorial_layout_lifecycle_test.gd"
 
-const NORMAL_RESULT := "res://docs/qa/2026-09-07-normal-dialogue-runtime.json"
+const NORMAL_RESULT := "user://qa_test_artifacts/normal_dialogue_runtime.json"
+const DIALOGUE_PAGINATOR := preload("res://scripts/dialogue_paginator.gd")
 const LONG_FIXTURE := "This longer dialogue checks that every word stays readable inside the original padded box. The shared container must wrap the text and keep its bottom margin without covering the action button."
 var normal_observed: Array[Dictionary] = []
 
 func _run() -> void:
-	for autoload_name in ["RemoteSync", "HttpApi", "QuestionProvider"]:
-		get_node("/root/" + autoload_name).free()
+	# Keep project autoload singletons alive. Gameplay scenes call HttpApi from
+	# _ready(), so freeing it makes this fixture crash while entering a scene.
+	# An empty base URL and disabled transport keep the fixture fully offline.
+	var http_api := get_node_or_null("/root/HttpApi")
+	if http_api != null:
+		http_api.set("base_url", "")
+		http_api.set("local_qa_only", false)
+		http_api.set("android_qa_mode", true)
+		http_api.process_mode = Node.PROCESS_MODE_DISABLED
+	var remote_sync := get_node_or_null("/root/RemoteSync")
+	if remote_sync != null:
+		remote_sync.process_mode = Node.PROCESS_MODE_DISABLED
+	var question_provider := get_node_or_null("/root/QuestionProvider")
+	if question_provider != null:
+		question_provider.process_mode = Node.PROCESS_MODE_DISABLED
 	state = get_node("/root/GameState")
 	state.set_script(load("res://tools/preservation_regression_state.gd"))
 	state.fixture_path = "user://saves/normal_dialogue_%d.json" % Time.get_ticks_usec()
@@ -22,6 +36,7 @@ func _run() -> void:
 	var result := {"passed":checks.size() - failed, "failed":failed, "checks":checks,
 		"normal":normal_observed, "shared_world":observed, "tutorial":tutorial_observations, "pointer_events":pointer_events,
 		"canonical_root":ProjectSettings.globalize_path("res://"), "live_network_calls":0}
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://qa_test_artifacts"))
 	var output := FileAccess.open(NORMAL_RESULT, FileAccess.WRITE)
 	output.store_string(JSON.stringify(result, "\t") + "\n")
 	output.close()
@@ -39,15 +54,18 @@ func _normal_scene(scene_path: String) -> void:
 	var panel := scene.get_node("CanvasLayer/DialoguePanel") as Control
 	var ui := scene.get_node("CanvasLayer/Panel")
 	var label := panel.get_node("DialogueLabel") as Label
+	var nameplate := scene.get_node("CanvasLayer/DialogueNameplate") as PanelContainer
+	var speaker_label := nameplate.get_node("SpeakerNameLabel") as Label
 	var style := panel.get_theme_stylebox("panel")
 	var font := label.get_theme_font("font")
-	var expected_width := 460.0 if scene_path == TEACHER else 520.0
-	var expected_height := 126.0 if scene_path == TEACHER else 80.0
+	var expected_width: float = scene.get_viewport_rect().size.x * 0.67
+	var expected_height: float = scene.get_viewport_rect().size.y * 0.20
 	var actors := ["Teacher"] if scene_path == TEACHER else ["girl_npc", "NPC", "villager-female", "NPC1"]
 	for actor_name in actors:
 		player.global_position = Vector2(-4000, -4000)
-		await _physics(4)
 		var actor := scene.get_node(actor_name)
+		var dialogue_source := actor.get_node_or_null("Visual") as Node if scene_path == OAK else actor
+		await _physics(4)
 		var area := actor.find_child("Area2D2" if scene_path == TEACHER else "Area2D", true, false)
 		var sensor := area.get_node_or_null("CollisionShape2D") as Node2D if area != null else null
 		_expect(sensor != null, actor_name + " existing interaction sensor found")
@@ -60,13 +78,24 @@ func _normal_scene(scene_path: String) -> void:
 		_expect(ui.is_dialogue_active() and ui.get_dialogue_line_index() == 0, scene_path + "/" + actor_name + " held opening press leaves first line intact")
 		_touch(scene, false)
 		await _frames(3)
+		if scene_path == OAK:
+			var expected_speaker := String(dialogue_source.get("npc_display_name")) if dialogue_source != null else ""
+			_expect(not expected_speaker.is_empty() and nameplate.visible and speaker_label.text == expected_speaker, actor_name + " displays its assigned unique speaker name")
+		else:
+			_expect(nameplate.visible and speaker_label.text == "Teacher", "Teacher dialogue uses the original role name")
 		for dimensions in VIEWPORTS:
 			await _resize_window(dimensions)
+			var name_rect := nameplate.get_global_rect()
+			var panel_rect := panel.get_global_rect()
+			_expect(absf(name_rect.position.x - panel_rect.position.x) <= 1.0 and name_rect.end.x <= panel_rect.end.x
+				and name_rect.position.y < panel_rect.position.y and name_rect.end.y >= panel_rect.position.y,
+				actor_name + " speaker nameplate remains attached to the upper-left frame edge at " + str(dimensions))
 			_measure(scene, actor_name, "original-content", expected_width, expected_height)
 			await _capture_ui(actor_name + "-" + str(dimensions.x))
-		_expect(panel.get_theme_stylebox("panel") == style and label.get_theme_font("font") == font and label.get_theme_font_size("font_size") == 22, actor_name + " original style and font retained")
+		_expect(panel.get_theme_stylebox("panel") == style and label.get_theme_font("font") == font and label.get_theme_font_size("font_size") == 18, actor_name + " original pixel font family and shared readable dialogue size retained")
 		if scene_path == OAK:
-			_expect(label.text == "Hello traveler! Welcome to our town.", actor_name + " exact greeting unchanged")
+			var authored_greeting := String(dialogue_source.get("greeting_message")).strip_edges() if dialogue_source != null else ""
+			_expect(not authored_greeting.is_empty() and label.text == authored_greeting, actor_name + " exact scene-authored greeting preserved")
 			actor.set_physics_process(true)
 			var position_before: Vector2 = actor.global_position
 			await _physics(10)
@@ -81,6 +110,7 @@ func _normal_scene(scene_path: String) -> void:
 			_expect(not ui.is_dialogue_active() and state.current_task_index == 2, "Teacher existing final deliberate close completes its task once")
 		_expect(not panel.visible and _button(scene, "up").is_visible_in_tree() and _button(scene).is_visible_in_tree(), actor_name + " existing control lifecycle restored")
 	# Stress wrapping with runtime-only text; no NPC dialogue resource is edited.
+	var task_before_long_fixture := int(state.current_task_index)
 	for dimensions in VIEWPORTS:
 		await _resize_window(dimensions)
 		state.push_mode(state.GameMode.DIALOGUE)
@@ -88,11 +118,16 @@ func _normal_scene(scene_path: String) -> void:
 		await _frames(5)
 		_measure(scene, "long-fixture", "long", expected_width, expected_height, true)
 		await _capture_ui(("teacher" if scene_path == TEACHER else "oakleaf") + "-long-" + str(dimensions.x))
-		_expect(label.text == LONG_FIXTURE and label.get_line_count() >= 3, "Long fixture retains all text and wraps into multiple lines")
-		await _tap(scene)
-		_expect(label.text == "Short line." and ui.get_dialogue_line_index() == 1, "Long fixture continuation advances once")
-		_measure(scene, "short-after-long", "short", expected_width, expected_height)
-		await _tap(scene)
+		var pages: Array = ui.get("_dialogue_lines")
+		var expected_text := LONG_FIXTURE + " Short line."
+		_expect(pages.size() > 2 and DIALOGUE_PAGINATOR.normalize_pages(pages) == expected_text,
+			"long fixture is paginated and every word survives without reordering or loss")
+		_expect(label.text == pages[0] and label.get_line_count() <= 2, "first long-text page stays inside the fixed two-line content area")
+		for _page in range(pages.size()):
+			if not ui.is_dialogue_active():
+				break
+			await _tap(scene)
+		_expect(not ui.is_dialogue_active() and state.current_task_index == task_before_long_fixture, "long fixture reaches its final page, then closes without changing the quest")
 		state.pop_mode()
 		_expect(not panel.visible, "Long fixture final deliberate close still works")
 
@@ -108,12 +143,14 @@ func _measure(scene: Node, actor_name: String, stage: String, expected_width: fl
 		geometry[property] = panel.get(property)
 	normal_observed.append(geometry)
 	print("NORMAL_DIALOGUE_GEOMETRY " + JSON.stringify(geometry))
-	_expect(absf(rect.size.x - expected_width) < 1.5, prefix + "width slightly increased")
-	_expect(rect.size.y >= expected_height - 1.5 if long_text else absf(rect.size.y - expected_height) < 1.5, prefix + "compact normal height; long text can fit naturally")
-	_expect(absf(rect.get_center().x - viewport.x * 0.5) < 1.5 and absf(viewport.y - rect.end.y - 40.0) < 1.5, prefix + "bottom-center with preserved 40px margin")
-	_expect(inner.position.x - rect.position.x >= 17.5 and rect.end.x - inner.end.x >= 17.5 and inner.position.y - rect.position.y >= 11.5 and rect.end.y - inner.end.y >= 11.5, prefix + "original 18px horizontal and 12px vertical padding")
+	_expect(absf(rect.size.x - expected_width) < 1.5, prefix + "shared frame has the reference width")
+	_expect(absf(rect.size.y - expected_height) < 1.5, prefix + "frame retains one compact fixed height for short and long dialogue")
+	_expect(absf(rect.position.x / viewport.x - 0.055) < 0.01 and absf(rect.end.y / viewport.y - 0.875) < 0.01, prefix + "lower-left reference placement and safe bottom margin")
+	_expect(inner.position.x - rect.position.x >= 17.5 and rect.end.x - inner.end.x >= 17.5 and inner.position.y - rect.position.y >= 11.5 and rect.end.y - inner.end.y >= 11.5, prefix + "consistent content padding inside the gold frame")
 	_expect(label.get_visible_line_count() == label.get_line_count() and label.size.y + 1.0 >= label.get_minimum_size().y, prefix + "all wrapped lines fit without clipping")
-	_expect(not rect.intersects(_button(scene).get_global_rect()) and not _button(scene, "up").is_visible_in_tree(), prefix + "clear of ACT with normal dialogue D-pad lifecycle")
+	var act_rect := _button(scene).get_global_rect()
+	_expect(not rect.intersects(act_rect) and act_rect.position.x - rect.end.x >= viewport.x * 0.04
+		and not _button(scene, "up").is_visible_in_tree(), prefix + "clear of ACT with normal dialogue D-pad lifecycle")
 
 func _silent_maps() -> void:
 	for scene_path in [CITY, "res://scenes/2nd Village/Pinehill Village.tscn"]:
@@ -129,5 +166,11 @@ func _physics(count: int) -> void:
 		await get_tree().physics_frame
 
 func _capture_ui(label: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		await get_tree().process_frame
+		print("UI_CAPTURE_SKIPPED=headless label=" + label)
+		return
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png("res://docs/qa/2026-09-07-normal-dialogue-" + label + ".png")
+	var output_path := "user://qa_test_artifacts/normal-dialogue-" + label + ".png"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_path).get_base_dir())
+	get_viewport().get_texture().get_image().save_png(output_path)

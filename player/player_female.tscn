@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://dxr6w28vrxyho"]
 
-[ext_resource type="Texture2D" uid="uid://dv4e2k7je2g7u" path="res://player/female.png" id="1_nambt"]
+[ext_resource type="Texture2D" uid="uid://dxplij8yoku2e" path="res://player/female.png" id="1_nambt"]
 [ext_resource type="Script" uid="uid://dmfb1q0dti4wm" path="res://player/player_female.gd" id="1_vxve3"]
 [ext_resource type="Script" uid="uid://co10ociwa4oc1" path="res://scripts/player_camera.gd" id="2_camera"]
 

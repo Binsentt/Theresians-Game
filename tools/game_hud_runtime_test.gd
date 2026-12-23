@@ -73,7 +73,7 @@ func _run() -> void:
 	_exercise_experience_hud(hud)
 	_exercise_time_display(hud)
 	var default_snapshot_error := await _save_runtime_snapshot("user://qa_test_artifacts/game_hud_%s_default.png" % _qa_run_id)
-	_expect(default_snapshot_error == OK, "Default viewport HUD visual snapshot is saved to a new disposable user:// QA path.")
+	_expect_runtime_snapshot(default_snapshot_error, "default HUD snapshot is saved to a new disposable user:// QA path")
 	await _exercise_quest_display(hud)
 	await _exercise_responsive_layout(hud)
 	await _exercise_notification_overlap(hud)
@@ -416,7 +416,7 @@ func _exercise_responsive_layout(hud: CanvasLayer) -> void:
 	get_tree().current_scene.add_child(dialogue_overlay)
 	await get_tree().process_frame
 	var dialogue_panel := dialogue_overlay.get_node("DialoguePanel") as Control
-	var dialogue_label := dialogue_overlay.get_node("DialoguePanel/DialogueContent/DialogueLabel") as Label
+	var dialogue_label := dialogue_overlay.get_node("DialoguePanel/DialogueLabel") as Label
 	var actual_movement := mobile_controls.get_node("Root/MovementMargin") as Control
 	var actual_action := mobile_controls.get_node("Root/ActionMargin") as Control
 	dialogue_label.text = "The Elder says: The road to Pinehill begins through the City of Knowledge. Find the old guide, then return to the City of Knowledge."
@@ -426,7 +426,7 @@ func _exercise_responsive_layout(hud: CanvasLayer) -> void:
 	await get_tree().process_frame
 	_expect(actual_movement.visible and actual_action.visible, "Movement and ACT controls are both visible during exploration QA.")
 	var exploration_controls_snapshot := await _save_runtime_snapshot("user://qa_test_artifacts/game_hud_%s_controls_exploration.png" % _qa_run_id)
-	_expect(exploration_controls_snapshot == OK, "Exploration controls screenshot is saved under a new user-only QA path.")
+	_expect_runtime_snapshot(exploration_controls_snapshot, "exploration controls screenshot is saved under a new user-only QA path")
 	var sizes: Array[Vector2] = [
 		Vector2(844.0, 509.0),
 		Vector2(900.0, 450.0),
@@ -515,7 +515,7 @@ func _exercise_responsive_layout(hud: CanvasLayer) -> void:
 		}
 		_expect(Rect2(Vector2.ZERO, viewport_size).encloses(dialogue_rect), "Dialogue panel stays inside the %dx%d viewport." % [int(viewport_size.x), int(viewport_size.y)])
 		_expect(dialogue_rect.size.x >= 300.0, "Dialogue keeps at least 300 logical pixels of text width at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
-		_expect(not dialogue_rect.intersects(action_rect), "Dialogue and ACT control have separate visual/touch regions at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
+		_expect(not dialogue_rect.intersects(action_rect) and action_rect.position.x - dialogue_rect.end.x >= viewport_size.x * 0.04, "Dialogue and ACT keep separate hit regions and a clear visual gap at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
 		_expect(not dialogue_rect.intersects(dialogue_experience_rect), "Dialogue stays clear of the Level/EXP HUD at %dx%d." % [int(viewport_size.x), int(viewport_size.y)])
 
 	var actual_viewport_size := get_viewport().get_visible_rect().size
@@ -567,11 +567,10 @@ func _exercise_responsive_layout(hud: CanvasLayer) -> void:
 	}
 	_expect(not actual_movement.visible, "Movement controls hide during dialogue.")
 	_expect(actual_action.visible and _rect_inside_viewport(dialogue_action_rect), "ACT remains visible and within the configured runtime viewport during dialogue.")
-	_expect(not dialogue_action_rect.intersects(dialogue_rect), "ACT hitbox and dialogue panel must not overlap.")
-	var continue_prompt := dialogue_panel.get_node("DialogueContent/ContinuePrompt") as Control
-	_expect(dialogue_rect.encloses(continue_prompt.get_global_rect()), "Dialogue continue prompt stays inside the panel.")
+	_expect(not dialogue_action_rect.intersects(dialogue_rect) and dialogue_action_rect.position.x - dialogue_rect.end.x >= actual_viewport_size.x * 0.04, "ACT hitbox and dialogue panel keep separate regions with a clear visual gap.")
+	_expect(dialogue_panel.get_node_or_null("ContinuePrompt") == null, "Dialogue frame contains no extra ACT/TAP instruction; the live ACT control stays separate.")
 	var dialogue_snapshot_error := await _save_runtime_snapshot("user://qa_test_artifacts/game_hud_%s_dialogue.png" % _qa_run_id)
-	_expect(dialogue_snapshot_error == OK, "Current-viewport dialogue/control screenshot is saved under a new user-only QA path.")
+	_expect_runtime_snapshot(dialogue_snapshot_error, "current-viewport dialogue/control screenshot is saved under a new user-only QA path")
 	dialogue_panel.visible = false
 	GameState.set_mode(GameState.GameMode.BATTLE)
 	await get_tree().process_frame
@@ -593,7 +592,7 @@ func _exercise_responsive_layout(hud: CanvasLayer) -> void:
 		_layout_observations["narrow"] = _describe_quest_layout(hud, quest_guide)
 		_expect(dialogue_label.get_line_count() >= 2, "Long dialogue remains word-wrapped and readable at 844x509.")
 		var narrow_snapshot_error := await _save_runtime_snapshot("user://qa_test_artifacts/game_hud_%s_narrow.png" % _qa_run_id)
-		_expect(narrow_snapshot_error == OK, "Narrow viewport HUD snapshot is saved in a new user-only QA artifact path.")
+		_expect_runtime_snapshot(narrow_snapshot_error, "narrow viewport HUD snapshot is saved in a new user-only QA artifact path")
 	dialogue_overlay.queue_free()
 	mobile_controls.queue_free()
 	await get_tree().process_frame
@@ -685,11 +684,22 @@ func _describe_quest_layout(hud: CanvasLayer, guide: Control) -> Dictionary:
 
 
 func _save_runtime_snapshot(path: String) -> Error:
+	if DisplayServer.get_name() == "headless":
+		return ERR_UNAVAILABLE
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
 	if image == null:
 		return ERR_UNAVAILABLE
-	return image.save_png(path)
+	var absolute_path := ProjectSettings.globalize_path(path)
+	DirAccess.make_dir_recursive_absolute(absolute_path.get_base_dir())
+	return image.save_png(absolute_path)
+
+
+func _expect_runtime_snapshot(result: Error, label: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		print("UI_CAPTURE_SKIPPED=headless label=%s" % label)
+		return
+	_expect(result == OK, label)
 
 
 func _mobile_button_rects(mobile_controls: CanvasLayer) -> Dictionary:
@@ -739,6 +749,6 @@ func _finish() -> void:
 		for failure in _failures:
 			push_error(failure)
 		print("game_hud_runtime_test: FAIL (%d/%d passed)" % [_passes, _passes + _failures.size()])
-	if OS.has_feature("headless"):
+	if DisplayServer.get_name() == "headless":
 		await get_tree().create_timer(0.2).timeout
 		get_tree().quit(0 if _failures.is_empty() else 1)

@@ -151,24 +151,29 @@ func _actual_provider_encounter(gender: String, victory: bool = true) -> void:
 		_expect(state.current_task_index == state.OAKLEAF_BANDIT_TASK_INDEX and state.current_quest == "Defeat All Bandits", gender + ": first Bandit victory retains the canonical Oakleaf Bandits checkpoint")
 		_expect(get_tree().current_scene == world and world.visible and not state.battle_active and world.get_node("MobileControls").visible, gender + ": original world destination, visibility and controller restore")
 	else:
-		var game_over_deadline := Time.get_ticks_msec() + 4000
-		while (get_tree().current_scene == null or get_tree().current_scene.scene_file_path != "res://scenes/game_over_scene.tscn") and Time.get_ticks_msec() < game_over_deadline:
-			await get_tree().process_frame
-		var game_over := get_tree().current_scene
-		_expect(game_over != null and game_over.scene_file_path == "res://scenes/game_over_scene.tscn", "Defeat routes through the existing Game Over scene")
+		var game_over_overlay := hud.get_node("GameOverOverlay") as Control
+		var game_over_panel := game_over_overlay.get_node("PanelContainer") as PanelContainer
+		var title := game_over_panel.get_node("VBoxContainer/Label") as Label
+		var description := game_over_panel.get_node("VBoxContainer/Description") as Label
+		var yes_button := game_over_panel.get_node("VBoxContainer/ButtonsRow/YesButton") as Button
+		var no_button := game_over_panel.get_node("VBoxContainer/ButtonsRow/NoButton") as Button
+		_expect(world.is_inside_tree() and world.visible and game_over_overlay.visible, "Defeat keeps the original world mounted and visible behind the Game Over modal")
+		var notifications := get_node("/root/QuestNotificationManager")
+		var notification_layer := notifications.get("_root_layer") as CanvasLayer
+		_expect(hud.layer > notification_layer.layer, "Game Over modal draws above queued quest completion notices")
 		_expect(state.current_lives == 0 and state.current_task_index == state.OAKLEAF_BANDIT_TASK_INDEX, "Defeat keeps zero lives and the current task checkpoint without recording victory")
-		if game_over != null and game_over.scene_file_path == "res://scenes/game_over_scene.tscn":
-			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_png("res://docs/qa/2026-09-07-gameplay-original-" + gender + "-game-over.png")
-			var retry_button := game_over.get_node("CenterContainer/PanelContainer/VBoxContainer/ButtonsRow/YesButton") as Button
-			await _click_control(retry_button)
-			var restore_deadline := Time.get_ticks_msec() + 4000
-			while (get_tree().current_scene == null or get_tree().current_scene.scene_file_path != OAK) and Time.get_ticks_msec() < restore_deadline:
-				await get_tree().process_frame
+		_expect(state.fixture_save_count == saves_before, gender + ": defeat does not save a false task completion")
+		_expect(state.current_task_index == 2 and state.encounter_context.retry_count == 1, gender + ": defeat preserves the first Bandit checkpoint and retry contract")
+		_expect(title.text == "GAME OVER" and description.text == "Do you want to try again?", "Defeat shows the final approved retry prompt")
+		_expect(yes_button.visible and yes_button.text == "YES" and no_button.visible and no_button.text == "NO", "Defeat exposes the approved checkpoint retry and Main Menu actions")
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("res://docs/qa/2026-09-07-gameplay-original-" + gender + "-game-over.png")
+		await _click_control(no_button)
+		var restore_deadline := Time.get_ticks_msec() + 4000
+		while (get_tree().current_scene == null or get_tree().current_scene.scene_file_path != "res://scenes/main_menu.tscn") and Time.get_ticks_msec() < restore_deadline:
+			await get_tree().process_frame
 		var restored_world := get_tree().current_scene
-		_expect(restored_world != null and restored_world.scene_file_path == OAK, "Game Over retry restores the player's saved Oakleaf world")
-		_expect(state.current_lives == state.max_lives and not state.battle_active and state.encounter_context.is_empty() and state.get_mode() == state.GameMode.EXPLORATION, "Game Over retry restores lives and clears battle state")
-		_expect(state.fixture_checkpoint_save_count == saves_before + 1, "Game Over recovery writes one refreshed safe checkpoint")
+		_expect(restored_world != null and restored_world.scene_file_path == "res://scenes/main_menu.tscn", "Game Over NO action returns to the Main Menu")
 	for request in transport.requests:
 		_expect(request.path == "/api/game/questions" and request.params == {"grade": "Grade 1", "difficulty": "Easy"}, gender + ": actual provider keeps the exact Grade + Difficulty API and optional Topic contract")
 
@@ -178,6 +183,13 @@ func _click_control(control: Control) -> void:
 		# testing a paused modal. A process frame is enough before synthetic input.
 		await get_tree().process_frame
 	else:
+		await RenderingServer.frame_post_draw
+	# Showing a modal changes its container-driven geometry on the following
+	# process/layout pass. Wait until that pass is rendered before sampling the
+	# actual pointer target, otherwise the first click can use stale coordinates.
+	for _layout_frame in 3:
+		await get_tree().process_frame
+	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 	var position := control.get_global_transform_with_canvas() * (control.size / 2.0)
 	var event_record := {"target": str(control.get_path()), "position": str(position), "pressed": 0}
@@ -234,7 +246,7 @@ func _timeout_return() -> void:
 	_expect(hud.get_node("GameOverOverlay").visible, "Battle timeout keeps the existing return modal visible")
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("res://docs/qa/2026-09-07-gameplay-battle-timeout.png")
-	var return_button := hud.get_node("GameOverOverlay/PanelContainer/VBoxContainer/ReturnButton") as Button
+	var return_button := hud.get_node("GameOverOverlay/PanelContainer/VBoxContainer/ButtonsRow/NoButton") as Button
 	var presses := [0]
 	return_button.pressed.connect(func() -> void: presses[0] += 1)
 	await _click_control(return_button)

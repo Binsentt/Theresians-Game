@@ -179,7 +179,7 @@ func _committed_controller_layout(act_only: bool = false, simultaneous_keyboard:
 	action.offset_bottom = -20.0
 	for direction in ["up", "down", "left", "right"]:
 		_button(scene, direction).custom_minimum_size = Vector2(76, 76)
-	controller.get_node("Root/MovementMargin/MovementPanel/MovementBox/MiddleRow/CenterSpacer").custom_minimum_size = Vector2(30, 76)
+	controller.get_node("Root/MovementMargin/MovementBox/MiddleRow/CenterSpacer").custom_minimum_size = Vector2(30, 76)
 	await _frames(4)
 	var before := _controller_layout(scene)
 	if act_only:

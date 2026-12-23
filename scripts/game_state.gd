@@ -1855,6 +1855,7 @@ func begin_encounter(options: Dictionary = {}) -> Dictionary:
 		"source_position": _vector2_to_dictionary(source_position),
 		"quest_checkpoint": clampi(int(options.get("quest_checkpoint", current_task_index)), 0, tasks.size()),
 		"retry_count": maxi(0, int(options.get("retry_count", preserved_retry_count))),
+		"escape_allowed": bool(options.get("escape_allowed", false)),
 		"question_scope": _normalize_question_scope(requested_question_scope, source_scene_path),
 	}
 	battle_active = true
@@ -1887,7 +1888,11 @@ func record_encounter_loss() -> Dictionary:
 	if get_mode() == GameMode.BATTLE:
 		pop_mode()
 
-	if retry_count < MAX_ENCOUNTER_LOSSES:
+	# Retry bookkeeping cannot keep a zero-life player in a retryable encounter.
+	# Battle UI owns the per-question heart loss; once those lives are exhausted,
+	# return to the saved checkpoint flow immediately instead of leaving the
+	# restored world with no Game Over presentation.
+	if retry_count < MAX_ENCOUNTER_LOSSES and current_lives > 0:
 		_restore_encounter_return_position()
 		var retry_result := {
 			"retry_count": retry_count,
@@ -1911,6 +1916,41 @@ func record_encounter_loss() -> Dictionary:
 		"game_over": true,
 		"action": "game_over",
 		"context": game_over_context,
+	}
+
+
+func is_escape_allowed_encounter_id(encounter_id: String) -> bool:
+	var normalized_id := encounter_id.strip_edges().to_lower()
+	return normalized_id in OAKLEAF_BANDIT_IDS \
+			or normalized_id in DEEP_FOREST_BANDIT_IDS \
+			or normalized_id in PINEHILL_BANDIT_IDS
+
+
+func can_escape_current_encounter() -> bool:
+	if not battle_active or encounter_context.is_empty():
+		return false
+	var encounter_id := String(encounter_context.get("encounter_id", ""))
+	return is_escape_allowed_encounter_id(encounter_id) and bool(encounter_context.get("escape_allowed", false))
+
+
+func record_encounter_escape() -> Dictionary:
+	if not can_escape_current_encounter():
+		return {"success": false, "action": "blocked", "context": encounter_context.duplicate(true)}
+
+	var escaped_context := encounter_context.duplicate(true)
+	_clear_battle_state()
+	if get_mode() == GameMode.BATTLE:
+		pop_mode()
+	_restore_encounter_return_position()
+	# Preserve the encounter checkpoint and loss count for a later re-entry. Escaping
+	# never advances a quest, restores lives, grants a reward, or records a defeat.
+	encounter_lifecycle_changed.emit(encounter_context.duplicate(true))
+	battle_ended.emit()
+	return {
+		"success": true,
+		"action": "escaped",
+		"context": escaped_context,
+		"retry_count": int(escaped_context.get("retry_count", 0)),
 	}
 
 
@@ -3234,7 +3274,9 @@ func lose_life(amount: int = 1) -> void:
 	current_lives = max(0, current_lives - amount)
 	lives_changed.emit(current_lives, max_lives)
 
-	if current_lives <= 0:
+	# Battle owners finish their animation and restore the world before reporting
+	# the terminal loss. Emitting here would replace the world mid-battle.
+	if current_lives <= 0 and not battle_active:
 		game_over.emit()
 
 
@@ -3306,6 +3348,7 @@ func _normalize_encounter_context(value: Variant) -> Dictionary:
 		"source_position": _vector2_to_dictionary(_dictionary_to_vector2(value.get("source_position", {}))),
 		"quest_checkpoint": clampi(int(value.get("quest_checkpoint", current_task_index)), 0, tasks.size()),
 		"retry_count": maxi(0, int(value.get("retry_count", 0))),
+		"escape_allowed": bool(value.get("escape_allowed", false)),
 		"question_scope": _normalize_question_scope(value.get("question_scope", {}), source_scene_path),
 	}
 

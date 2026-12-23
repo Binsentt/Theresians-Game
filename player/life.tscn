@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://b6iyx8kbqjv06"]
 
-[ext_resource type="Texture2D" uid="uid://b6hhnyruov6t5" path="res://assets/hearth.png" id="1_ck4jm"]
+[ext_resource type="Texture2D" uid="uid://dpuj6rslo6a14" path="res://assets/hearth.png" id="1_ck4jm"]
 
 [node name="life" type="Control" unique_id=1404830301]
 custom_minimum_size = Vector2(24, 28)

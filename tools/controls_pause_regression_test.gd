@@ -40,11 +40,12 @@ func _assert_mobile_controls() -> void:
 	await get_tree().process_frame
 
 	var root := controls.get_node_or_null("Root") as Control
-	var interact := controls.get_node_or_null("Root/ActionMargin/ActionPanel/ActionButton") as TouchHoldButton
-	var right := controls.get_node_or_null("Root/MovementMargin/MovementPanel/MovementBox/MiddleRow/RightButton") as TouchHoldButton
+	var interact := controls.get_node_or_null("Root/ActionMargin/ActionButton") as TouchHoldButton
+	var right := controls.get_node_or_null("Root/MovementMargin/MovementBox/MiddleRow/RightButton") as TouchHoldButton
 	_expect(root != null and root.visible, "Forced test mode makes mobile controls visible during exploration.")
 	_expect(interact != null and interact.visible and not interact.disabled, "Mobile exploration keeps the shared Interact control available.")
 	_expect(right != null, "Mobile exploration exposes the Right D-pad button.")
+	_expect(controls.get_node_or_null("Root/MovementMargin/MovementPanel") == null and controls.get_node_or_null("Root/ActionMargin/ActionPanel") == null, "Owner-approved D-pad and ACT background panels remain absent.")
 	if right != null:
 		var press := InputEventScreenTouch.new()
 		press.index = 7

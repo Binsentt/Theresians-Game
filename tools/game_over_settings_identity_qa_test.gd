@@ -1,7 +1,8 @@
 extends Node
 
 const SETTINGS_SCENE := preload("res://scenes/Settings-Ingame/settings_ingame.tscn")
-const GAME_OVER_SCENE := preload("res://scenes/game_over_scene.tscn")
+const GAME_OVER_HUD := preload("res://ui/game_hud.tscn")
+const STANDALONE_GAME_OVER := preload("res://scenes/game_over_scene.tscn")
 const NEW_GAME_SCENE := preload("res://scenes/new_game_scene.tscn")
 const PROFILE_HTTP_STUB := preload("res://tools/test_profile_http_api_stub.gd")
 const EXIT_REMOTE_STUB := preload("res://tools/settings_exit_wait_remote_stub.gd")
@@ -46,6 +47,7 @@ func _run() -> void:
 	_assert(HttpApi.is_local_qa_mode(), "QA API startup is local-only before gameplay tests")
 	var game_over_ready := await _assert_game_over_yes_is_enabled_and_connected()
 	_assert(game_over_ready, "Game Over YES is enabled and connected independently of manual saves")
+	await _assert_standalone_game_over()
 	await _assert_settings_geometry()
 	await _assert_battle_lives_shared_pool()
 	await _assert_linked_student_reuse()
@@ -62,22 +64,53 @@ func _run() -> void:
 
 
 func _assert_game_over_yes_is_enabled_and_connected() -> bool:
-	var game_over := GAME_OVER_SCENE.instantiate() as Control
+	var game_over := GAME_OVER_HUD.instantiate() as CanvasLayer
 	add_child(game_over)
 	await get_tree().process_frame
-	var yes_button := game_over.get_node_or_null("CenterContainer/PanelContainer/VBoxContainer/ButtonsRow/YesButton") as Button
-	if yes_button == null:
-		_assert(false, "Game Over YES button exists")
+	var overlay := game_over.get_node_or_null("GameOverOverlay") as Control
+	get_node("/root/GameState").game_over.emit()
+	await get_tree().process_frame
+	var panel := game_over.get_node_or_null("GameOverOverlay/PanelContainer") as PanelContainer
+	var yes_button := game_over.get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/ButtonsRow/YesButton") as Button
+	var no_button := game_over.get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/ButtonsRow/NoButton") as Button
+	if yes_button == null or no_button == null:
+		_assert(false, "Game Over YES and NO actions exist")
 		game_over.queue_free()
 		return false
-	_assert(not yes_button.disabled, "Game Over YES remains enabled without a manual save")
-	_assert(yes_button.pressed.is_connected(Callable(game_over, "_on_yes_button_pressed")), "Game Over YES invokes hidden checkpoint recovery")
-	var sound := game_over.get_node_or_null("GameOverSound") as AudioStreamPlayer
-	if sound != null:
-		sound.stop()
+	_assert(overlay.visible, "Game Over appears as a modal over the current gameplay scene")
+	_assert(not yes_button.disabled and yes_button.visible and yes_button.text == "YES", "Game Over YES checkpoint-retry action is enabled")
+	_assert(not no_button.disabled and no_button.visible and no_button.text == "NO", "Game Over NO Main Menu action is enabled")
+	_assert(yes_button.pressed.is_connected(Callable(game_over, "_on_yes_button_pressed")), "YES invokes the checkpoint-retry handler")
+	_assert(no_button.pressed.is_connected(Callable(game_over, "_on_no_button_pressed")), "NO invokes the Main Menu handler")
+	_assert(panel.size.x <= 340.0 and panel.size.y <= 170.0, "Game Over retains the compact historical panel dimensions")
+	_assert(panel.get_global_rect().get_center().distance_to(get_viewport().get_visible_rect().size * 0.5) < 2.0, "Game Over panel remains centered over gameplay")
+	_assert(overlay.get_node("ColorRect").color.a >= 0.6, "Game Over dims gameplay behind its panel")
+	_assert(game_over.get_node_or_null("GameOverOverlay/PanelContainer/VBoxContainer/Description") is Label and game_over.get_node("GameOverOverlay/PanelContainer/VBoxContainer/Description").text == "Do you want to try again?", "Game Over uses the approved retry prompt")
+	InputManager.unlock_input("game_over")
 	game_over.queue_free()
 	return true
 
+
+func _assert_standalone_game_over() -> void:
+	var game_over := STANDALONE_GAME_OVER.instantiate() as Control
+	add_child(game_over)
+	await get_tree().process_frame
+	var panel := game_over.get_node_or_null("CenterContainer/PanelContainer") as PanelContainer
+	var yes_button := game_over.get_node_or_null("CenterContainer/PanelContainer/VBoxContainer/ButtonsRow/YesButton") as Button
+	var no_button := game_over.get_node_or_null("CenterContainer/PanelContainer/VBoxContainer/ButtonsRow/NoButton") as Button
+	_assert(panel != null and panel.custom_minimum_size.x <= 340.0 and panel.custom_minimum_size.y <= 170.0, "Standalone Game Over keeps the compact historical panel")
+	_assert(yes_button != null and no_button != null, "Standalone Game Over exposes YES retry and NO menu actions")
+	if yes_button != null and no_button != null:
+		_assert(yes_button.pressed.is_connected(Callable(game_over, "_on_yes_button_pressed")), "Standalone YES invokes checkpoint retry")
+		_assert(no_button.pressed.is_connected(Callable(game_over, "_on_no_button_pressed")), "Standalone NO returns to Main Menu")
+	var message := game_over.get_node_or_null("CenterContainer/PanelContainer/VBoxContainer/Message") as Label
+	_assert(message != null and message.text == "Do you want to try again?", "Standalone Game Over shows the approved retry message")
+	var backdrop := game_over.get_node_or_null("Backdrop") as ColorRect
+	_assert(backdrop != null and backdrop.color.a >= 0.6 and backdrop.color.a < 1.0, "Standalone Game Over dims the scene without an opaque replacement backdrop")
+	if panel != null:
+		_assert(panel.get_global_rect().get_center().distance_to(get_viewport().get_visible_rect().size * 0.5) < 2.0, "Standalone Game Over is centered in the viewport")
+	game_over.queue_free()
+	await get_tree().process_frame
 
 func _assert_settings_geometry() -> void:
 	for viewport_size in [Vector2i(1215, 545), Vector2i(844, 390), Vector2i(640, 360), Vector2i(390, 844)]:
@@ -463,7 +496,9 @@ func _lose_three_encounters(state: Node, encounter_id: String, task_index: int) 
 			"source_scene_path": state.current_scene_path,
 			"source_position": state.player_position,
 		})
-		state.current_lives = 0
+		# This helper validates the encounter retry threshold. Zero-life terminal
+		# behavior is covered separately by the live battle-tree audit.
+		state.current_lives = state.max_lives
 		result = state.call("record_encounter_loss")
 	return result
 

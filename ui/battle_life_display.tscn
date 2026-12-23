@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://tunret6tnlxb"]
 
 [ext_resource type="PackedScene" uid="uid://b6iyx8kbqjv06" path="res://player/life.tscn" id="1_life"]
-[ext_resource type="FontFile" uid="uid://b6l6rkfvxogbt" path="res://Font/PressStart2P.ttf" id="3_font"]
+[ext_resource type="FontFile" uid="uid://e1m7150gckir" path="res://Font/PressStart2P.ttf" id="3_font"]
 
 [sub_resource type="StyleBoxFlat" id="1_player_panel"]
 bg_color = Color(0.0431373, 0.0627451, 0.141176, 0.92)
