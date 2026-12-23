@@ -2,14 +2,43 @@
 set -euo pipefail
 
 workflow_path="${1:-.github/workflows/ios-appstore-signing-diagnostic.yml}"
+helper_path="${2:-tools/ios_pkcs12_keychain_compat.sh}"
+if [[ ! -f "$helper_path" ]]; then
+  echo "RESULT=PKCS12_HELPER_MISSING"
+  exit 1
+fi
 if [[ ! -f "$workflow_path" ]]; then
   echo "RESULT=WORKFLOW_FILE_MISSING"
   exit 1
 fi
 
 tmp="$(mktemp -d)"
+active_keychain=""
+cleanup_failed=false
+cleanup_keychain() {
+  if [[ -n "$active_keychain" && -e "$active_keychain" ]]; then
+    if ! security delete-keychain "$active_keychain" >/dev/null 2>&1; then
+      cleanup_failed=true
+    fi
+  fi
+  if [[ -n "$active_keychain" && -e "$active_keychain" ]]; then
+    cleanup_failed=true
+  fi
+  active_keychain=""
+}
 cleanup_test() {
-  rm -rf "$tmp"
+  local original_status=$?
+  trap - EXIT
+  cleanup_keychain
+  if ! rm -rf "$tmp" 2>/dev/null || [[ -e "$tmp" ]]; then
+    cleanup_failed=true
+  fi
+  if [[ "$cleanup_failed" == "true" ]]; then
+    echo "SYNTHETIC_TEMP_CLEANUP=FAIL"
+    exit 1
+  fi
+  echo "SYNTHETIC_TEMP_CLEANUP=PASS"
+  exit "$original_status"
 }
 trap cleanup_test EXIT
 
@@ -63,11 +92,15 @@ if ! grep -q -- "-legacy" "$tmp/pkcs12-help.txt"; then
   exit 1
 fi
 
-# The fixtures are generated locally and use no repository or protected signing material.
+# All identities and passwords below are synthetic and local to this runner.
 fixture_password="synthetic-test-only"
-"$OPENSSL_BIN" req -x509 -newkey rsa:2048 -nodes \
-  -subj "/CN=synthetic-diagnostic-fixture" -days 2 \
+keychain_password="synthetic-keychain-only"
+"$OPENSSL_BIN" req -x509 -newkey rsa:2048 -nodes -sha256 \
+  -subj "/CN=synthetic-code-signing-identity" -days 2 \
   -keyout "$tmp/fixture-key.pem" -out "$tmp/fixture-cert.pem" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=codeSigning" \
   >/dev/null 2>&1
 "$OPENSSL_BIN" pkcs12 -export \
   -inkey "$tmp/fixture-key.pem" -in "$tmp/fixture-cert.pem" \
@@ -94,6 +127,7 @@ if [[ "$(grep -c 'run_pkcs12 "$parse_mode" -in "$p12"' "$workflow_path")" -ne 2 
 fi
 
 source "$tmp/helpers.sh"
+source "$helper_path"
 test_count=3
 
 for mode in standard legacy; do
@@ -110,6 +144,71 @@ for mode in standard legacy; do
     echo "SYNTHETIC_PKCS12_STANDARD=PASS"
   else
     echo "SYNTHETIC_PKCS12_LEGACY=PASS"
+  fi
+
+  compat_path="$tmp/$mode-keychain-compatible.p12"
+  compat_work="$tmp/$mode-compat-work"
+  IOS_P12_SOURCE_PASSWORD="$fixture_password"
+  export IOS_P12_SOURCE_PASSWORD
+  if ! ios_reencode_pkcs12_for_keychain "$p12" "$compat_path" "$compat_work" "synthetic-$mode"; then
+    echo "RESULT=SYNTHETIC_REENCODE_FAILED"
+    exit 1
+  fi
+  unset IOS_P12_SOURCE_PASSWORD
+  [[ -s "$compat_path" && -d "$compat_work" ]]
+  test_count=$((test_count + 1))
+
+  active_keychain="$tmp/$mode.keychain-db"
+  if ! security create-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CREATE_FAILED"
+    exit 1
+  fi
+  if ! security set-keychain-settings -lut 300 "$active_keychain" >/dev/null 2>&1 ||
+     ! security unlock-keychain -p "$keychain_password" "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_SETUP_FAILED"
+    exit 1
+  fi
+  if ! security import "$compat_path" -k "$active_keychain" -P "$IOS_P12_TEMP_PASSWORD" \
+       -T /usr/bin/codesign -T /usr/bin/security >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_IMPORT_FAILED"
+    exit 1
+  fi
+  unset IOS_P12_TEMP_PASSWORD
+  if ! security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" \
+       "$active_keychain" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_KEY_PERMISSION_FAILED"
+    exit 1
+  fi
+  expected_identity="$("$OPENSSL_BIN" x509 -in "$tmp/fixture-cert.pem" -noout -fingerprint -sha1 |
+    sed 's/.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+  certificate_output="$(security find-certificate -a -Z "$active_keychain" 2>/dev/null || true)"
+  identity_output="$(security find-identity -p codesigning "$active_keychain" 2>/dev/null || true)"
+  if [[ ! "$expected_identity" =~ ^[A-F0-9]{40}$ ]] ||
+     ! grep -Fqi "$expected_identity" <<<"$certificate_output" ||
+     ! grep -Fqi "$expected_identity" <<<"$identity_output"; then
+    echo "RESULT=SYNTHETIC_IDENTITY_MISMATCH"
+    exit 1
+  fi
+  test_count=$((test_count + 1))
+
+  printf 'int main(void) { return 0; }\\n' > "$tmp/$mode-smoke.c"
+  if ! /usr/bin/clang -Werror -o "$tmp/$mode-smoke" "$tmp/$mode-smoke.c" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_FIXTURE_BUILD_FAILED"
+    exit 1
+  fi
+  if ! /usr/bin/codesign --force --sign "$expected_identity" --keychain "$active_keychain" \
+       --timestamp=none "$tmp/$mode-smoke" >/dev/null 2>&1 ||
+     ! /usr/bin/codesign --verify --strict --verbose=0 "$tmp/$mode-smoke" >/dev/null 2>&1; then
+    echo "RESULT=SYNTHETIC_CODESIGN_SMOKE_FAILED"
+    exit 1
+  fi
+  echo "SYNTHETIC_PKCS12_${mode}_KEYCHAIN_IMPORT=PASS"
+  echo "SYNTHETIC_PKCS12_${mode}_CODESIGN=PASS"
+  test_count=$((test_count + 1))
+  cleanup_keychain
+  if [[ "$cleanup_failed" == "true" ]]; then
+    echo "RESULT=SYNTHETIC_KEYCHAIN_CLEANUP_FAILED"
+    exit 1
   fi
 done
 
