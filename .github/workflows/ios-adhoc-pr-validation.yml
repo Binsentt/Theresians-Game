@@ -76,7 +76,7 @@ jobs:
 
   appstore-diagnostic-synthetic:
     name: macOS Bash 3.2 synthetic App Store PKCS#12 checks
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 10
     steps:
       - name: Check out the pull request merge commit
