@@ -11,6 +11,11 @@ on:
         required: false
         type: boolean
         default: false
+      publish_install_page:
+        description: Stage the signed IPA on the separately approved HTTPS install host; leave false unless hosting is authorized
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -145,7 +150,7 @@ jobs:
     name: Archive, sign, verify, and publish Ad Hoc IPA privately
     if: ${{ github.ref == 'refs/heads/ios-release' && vars.IOS_ADHOC_SIGNING_ENABLED == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_signed == true)) && needs.signing-gate.result == 'success' }}
     needs: [release-version, unsigned-release, signing-gate]
-    runs-on: macos-26
+    runs-on: macos-15-intel
     environment:
       name: ios-adhoc-release
     timeout-minutes: 90
@@ -164,6 +169,21 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 1
+
+      - name: Select OpenSSL 3 for PKCS#12 compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$(brew --prefix openssl@3 2>/dev/null || true)"
+          if [[ -z "$prefix" || ! -x "$prefix/bin/openssl" ]]; then
+            brew install --quiet openssl@3
+            prefix="$(brew --prefix openssl@3)"
+          fi
+          openssl_bin="$prefix/bin/openssl"
+          test -x "$openssl_bin"
+          "$openssl_bin" version
+          echo "OPENSSL_BIN=$openssl_bin" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
 
       - name: Verify the environment has an explicit independent reviewer
         shell: bash
@@ -361,7 +381,7 @@ jobs:
           echo "Verified private Ad Hoc release destination and unique release tag."
 
       - name: Verify the private HTTPS installation host before importing Apple credentials
-        if: ${{ vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_install_page == true && vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
         shell: bash
         env:
           IOS_ADHOC_OTA_BASE_URL: ${{ vars.IOS_ADHOC_OTA_BASE_URL }}
@@ -406,6 +426,8 @@ jobs:
           IOS_ADHOC_EXPECTED_DEVICE_UDIDS: ${{ secrets.IOS_ADHOC_EXPECTED_DEVICE_UDIDS }}
         run: |
           set -euo pipefail
+          set +x
+          source tools/ios_pkcs12_keychain_compat.sh
           required=(IOS_ADHOC_DISTRIBUTION_CERTIFICATE_BASE64 IOS_ADHOC_DISTRIBUTION_CERTIFICATE_PASSWORD IOS_ADHOC_PROVISIONING_PROFILE_BASE64 IOS_ADHOC_PROVISIONING_PROFILE_NAME IOS_ADHOC_KEYCHAIN_PASSWORD IOS_ADHOC_EXPECTED_DEVICE_UDIDS)
           for name in "${required[@]}"; do
             if [[ -z "${!name:-}" ]]; then
@@ -418,7 +440,11 @@ jobs:
           certificate="$RUNNER_TEMP/adhoc-distribution.p12"
           profile="$RUNNER_TEMP/adhoc.mobileprovision"
           profile_plist="$RUNNER_TEMP/adhoc-profile.plist"
-          if [[ -e "$keychain" || -e "$keychain_marker" || -e "$certificate" || -e "$profile" || -e "$profile_plist" ]]; then
+          compat_root="$RUNNER_TEMP/adhoc-pkcs12-compat-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          compat_work="$compat_root/work"
+          compat_p12="$compat_root/keychain-compatible.p12"
+          compat_marker="$compat_root/.workflow-owned-temp"
+          if [[ -e "$keychain" || -e "$keychain_marker" || -e "$certificate" || -e "$profile" || -e "$profile_plist" || -e "$compat_root" ]]; then
             echo "Ad Hoc temporary signing paths are already occupied; refusing to overwrite them." >&2
             exit 1
           fi
@@ -455,10 +481,25 @@ jobs:
           echo "IOS_ADHOC_KEYCHAIN_PATH=$keychain" >> "$GITHUB_ENV"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$IOS_ADHOC_KEYCHAIN_PASSWORD" "$keychain"
-          if ! security import "$certificate" -k "$keychain" -P "$IOS_ADHOC_DISTRIBUTION_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null 2>&1; then
-            echo "Apple Distribution certificate import failed; verify its PKCS#12 password and private-key content." >&2
+          mkdir -m 700 "$compat_root"
+          printf '%s\n' "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" > "$compat_marker"
+          chmod 600 "$compat_marker"
+          IOS_P12_SOURCE_PASSWORD="$IOS_ADHOC_DISTRIBUTION_CERTIFICATE_PASSWORD"
+          export IOS_P12_SOURCE_PASSWORD
+          if ! ios_reencode_pkcs12_for_keychain "$certificate" "$compat_p12" "$compat_work" "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"; then
+            ios_clear_pkcs12_compat_secrets
+            echo "PKCS12_COMPATIBILITY=FAIL" >&2
             exit 1
           fi
+          unset IOS_ADHOC_DISTRIBUTION_CERTIFICATE_PASSWORD IOS_P12_SOURCE_PASSWORD
+          if ! security import "$compat_p12" -k "$keychain" -P "$IOS_P12_TEMP_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null 2>&1; then
+            ios_clear_pkcs12_compat_secrets
+            echo "Ad Hoc PKCS#12 re-encoding passed, but temporary Keychain import failed." >&2
+            exit 1
+          fi
+          ios_clear_pkcs12_compat_secrets
+          rm -f "$compat_p12"
+          echo "Ad Hoc signing identity imported through the verified compatibility package."
           security list-keychains -d user -s "$keychain" login.keychain-db
           security default-keychain -s "$keychain"
           security set-key-partition-list -S apple-tool:,apple: -k "$IOS_ADHOC_KEYCHAIN_PASSWORD" "$keychain" >/dev/null
@@ -660,7 +701,7 @@ jobs:
           echo "Verified signed Ad Hoc IPA for $bundle; no device UDIDs were written to logs."
 
       - name: Stage verified IPA on the private HTTPS installation host
-        if: ${{ vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_install_page == true && vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
         shell: bash
         env:
           IOS_ADHOC_OTA_BASE_URL: ${{ vars.IOS_ADHOC_OTA_BASE_URL }}
@@ -798,7 +839,7 @@ jobs:
           echo "Private release URL: $release_url" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Promote the approved release on the private HTTPS installation host
-        if: ${{ vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_install_page == true && vars.IOS_ADHOC_OTA_ENABLED == 'true' }}
         shell: bash
         env:
           IOS_ADHOC_OTA_BASE_URL: ${{ vars.IOS_ADHOC_OTA_BASE_URL }}
@@ -840,5 +881,17 @@ jobs:
           fi
           if [[ "${IOS_PROFILE_UUID:-}" =~ ^[A-Fa-f0-9-]{36}$ ]]; then
             rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$IOS_PROFILE_UUID.mobileprovision"
+          fi
+          compat_root="$RUNNER_TEMP/adhoc-pkcs12-compat-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          compat_marker="$compat_root/.workflow-owned-temp"
+          if [[ -f "$compat_marker" && "$(cat "$compat_marker")" == "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" ]]; then
+            rm -rf "$compat_root"
+            if [[ -e "$compat_root" ]]; then
+              echo "Temporary PKCS#12 compatibility cleanup failed." >&2
+              exit 1
+            fi
+          elif [[ -e "$compat_root" ]]; then
+            echo "Refusing to remove unowned temporary PKCS#12 compatibility files." >&2
+            exit 1
           fi
           rm -f "$RUNNER_TEMP/adhoc-distribution.p12" "$RUNNER_TEMP/adhoc.mobileprovision" "$RUNNER_TEMP/adhoc-profile.plist" "$RUNNER_TEMP/adhoc-entitlements.plist" "$RUNNER_TEMP/embedded-adhoc-profile.plist" "$RUNNER_TEMP/adhoc-signature.txt"

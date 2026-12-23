@@ -72,3 +72,40 @@ jobs:
           set -euo pipefail
           node --version
           node --test mobile-release-host/test/ota.test.mjs
+
+  macos-pkcs12-compatibility:
+    name: macOS Bash 3.2 synthetic PKCS#12 Keychain compatibility
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - name: Check out the pull request merge commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+
+      - name: Select OpenSSL 3 for synthetic standard and legacy fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$(brew --prefix openssl@3 2>/dev/null || true)"
+          if [[ -z "$prefix" || ! -x "$prefix/bin/openssl" ]]; then
+            brew install --quiet openssl@3
+            prefix="$(brew --prefix openssl@3)"
+          fi
+          openssl_bin="$prefix/bin/openssl"
+          test -x "$openssl_bin"
+          echo "OPENSSL_BIN=$openssl_bin" >> "$GITHUB_ENV"
+
+      - name: Check compatibility helper syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/bash -n tools/ios_pkcs12_keychain_compat.sh
+          /bin/bash -n tools/test_ios_pkcs12_keychain_compat_macos.sh
+
+      - name: Run synthetic Keychain compatibility suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/bash tools/test_ios_pkcs12_keychain_compat_macos.sh \
+            tools/ios_pkcs12_keychain_compat.sh

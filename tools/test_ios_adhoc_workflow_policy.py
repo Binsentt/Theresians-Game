@@ -44,12 +44,14 @@ class AdHocWorkflowPolicyTests(unittest.TestCase):
         self.runtime = workflow("godot-runtime-regression.yml")
         self.unsigned = workflow("ios-unsigned-release.yml")
         self.pr_ci = workflow("ios-adhoc-pr-validation.yml")
+        self.diagnostic = workflow("ios-signing-asset-diagnostic.yml")
         self.signed = job(self.adhoc, "signed-adhoc")
         self.release_guide = (ROOT / "docs" / "IOS_ADHOC_RELEASE.md").read_text(encoding="utf-8")
 
     def test_all_related_token_permissions_are_read_only(self):
-        for name, text in (("adhoc", self.adhoc), ("runtime", self.runtime),
-                           ("unsigned", self.unsigned), ("pr-ci", self.pr_ci)):
+        for name, text in (("adhoc", self.adhoc), ("diagnostic", self.diagnostic),
+                           ("runtime", self.runtime), ("unsigned", self.unsigned),
+                           ("pr-ci", self.pr_ci)):
             with self.subTest(workflow=name):
                 scopes = permissions(text)
                 self.assertTrue(scopes)
@@ -105,6 +107,20 @@ class AdHocWorkflowPolicyTests(unittest.TestCase):
         self.assertIn("tools.test_ios_adhoc_profile_validation", self.pr_ci)
         self.assertIn("tools.test_ios_adhoc_workflow_policy", self.pr_ci)
         self.assertIn("tools.test_ios_adhoc_release_history", self.pr_ci)
+        self.assertIn("tools/test_ios_pkcs12_keychain_compat_macos.sh", self.pr_ci)
+        self.assertIn("macos-pkcs12-compatibility:", self.pr_ci)
+
+    def test_adhoc_signing_uses_reviewed_compatibility_on_intel_runner(self):
+        self.assertIn("runs-on: macos-15-intel", self.adhoc)
+        self.assertIn("runs-on: macos-15-intel", self.diagnostic)
+        for text in (self.adhoc, self.diagnostic):
+            with self.subTest(workflow="Ad Hoc signing path"):
+                self.assertIn("source tools/ios_pkcs12_keychain_compat.sh", text)
+                self.assertIn("ios_reencode_pkcs12_for_keychain", text)
+                self.assertIn('security import "$compat_p12"', text)
+        self.assertNotIn("p12_flags[@]", self.diagnostic)
+        self.assertIn("runs-on: macos-15-intel", self.pr_ci)
+        self.assertNotIn("secrets.", self.pr_ci)
 
     def test_release_workflow_is_limited_to_release_branch_or_manual_run(self):
         self.assertRegex(self.adhoc, r"(?ms)^on:\n  push:\n    branches:\n      - ios-release\n")
@@ -164,7 +180,9 @@ class AdHocWorkflowPolicyTests(unittest.TestCase):
         )
 
     def test_ota_host_upload_is_opt_in_and_only_after_signed_ipa_verification(self):
-        self.assertIn("if: ${{ vars.IOS_ADHOC_OTA_ENABLED == 'true' }}", self.adhoc)
+        install_page_guard = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_install_page == true && vars.IOS_ADHOC_OTA_ENABLED == 'true' }}"
+        self.assertEqual(self.adhoc.count(install_page_guard), 3)
+        self.assertRegex(self.adhoc, r"(?ms)publish_install_page:\n.*?default: false")
         self.assertNotRegex(self.adhoc, r"(?m)^\s*IOS_ADHOC_OTA_ENABLED:\s*['\"]?true['\"]?\s*$")
         ota_preflight = self.adhoc.index("Verify the private HTTPS installation host before importing Apple credentials")
         signing_import = self.adhoc.index("Validate and import Apple Distribution assets")
