@@ -30,7 +30,7 @@ permissions:
 jobs:
   runtime-regression:
     name: Godot 4.6.1 headless runtime suite
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       GODOT_VERSION: 4.6.1

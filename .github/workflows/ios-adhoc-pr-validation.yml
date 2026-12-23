@@ -55,7 +55,7 @@ jobs:
             .github/workflows/ios-signing-asset-diagnostic.yml \
             .github/workflows/ios-appstore-signing-diagnostic.yml \
             .github/workflows/godot-runtime-regression.yml \
-            .github/workflows/ios-unsigned-release.yml
+            .github/workflows/ios-unsigned-release.yml \
 
       - name: Run synthetic provisioning-profile and workflow-policy tests
         shell: bash
@@ -76,7 +76,7 @@ jobs:
 
   appstore-diagnostic-synthetic:
     name: macOS Bash 3.2 synthetic App Store PKCS#12 checks
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - name: Check out the pull request merge commit
