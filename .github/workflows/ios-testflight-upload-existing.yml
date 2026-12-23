@@ -179,16 +179,25 @@ jobs:
               profile = plistlib.load(stream)
           with Path(entitlements_path).open("rb") as stream:
               signed = plistlib.load(stream)
-          app_id = "7A4H2D888M." + bundle
-          entitlements = profile.get("Entitlements", {})
-          if entitlements.get("application-identifier") != app_id or signed.get("application-identifier") != app_id:
-              raise SystemExit("App Store application identifier mismatch.")
-          if entitlements.get("get-task-allow") is not False or signed.get("get-task-allow") is not False:
+          profile_entitlements = profile.get("Entitlements", {})
+          signed_app_id = signed.get("application-identifier")
+          profile_app_id = profile_entitlements.get("application-identifier")
+          suffix = "." + bundle
+          if not isinstance(signed_app_id, str) or not signed_app_id.endswith(suffix) or "*" in signed_app_id:
+              raise SystemExit("Signed app identifier does not match the exact bundle.")
+          if signed_app_id != profile_app_id:
+              raise SystemExit("Signed app identifier differs from its embedded profile.")
+          if "7A4H2D888M" not in profile.get("TeamIdentifier", []):
+              raise SystemExit("App Store Team ID mismatch.")
+          if signed.get("com.apple.developer.team-identifier") != "7A4H2D888M":
+              raise SystemExit("Signed app Team ID mismatch.")
+          prefix = signed_app_id.split(".", 1)[0]
+          if prefix not in profile.get("ApplicationIdentifierPrefix", []):
+              raise SystemExit("Embedded profile does not authorize the app identifier prefix.")
+          if profile_entitlements.get("get-task-allow") is not False or signed.get("get-task-allow") is not False:
               raise SystemExit("Debug entitlement is enabled.")
           if "ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices") is True:
               raise SystemExit("Embedded profile is not an App Store profile.")
-          if "7A4H2D888M" not in profile.get("TeamIdentifier", []):
-              raise SystemExit("App Store Team ID mismatch.")
           expiry = profile.get("ExpirationDate")
           if not isinstance(expiry, datetime):
               raise SystemExit("Profile expiry is unavailable.")
