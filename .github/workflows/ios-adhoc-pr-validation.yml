@@ -76,7 +76,7 @@ jobs:
 
   appstore-diagnostic-synthetic:
     name: macOS Bash 3.2 synthetic App Store PKCS#12 checks
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 10
     steps:
       - name: Check out the pull request merge commit
@@ -95,9 +95,19 @@ jobs:
           fi
           echo "OPENSSL_BIN=$prefix/bin/openssl" >> "$GITHUB_ENV"
 
+      - name: Check PKCS#12 helper and test script syntax under macOS Bash
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/bash -n tools/ios_pkcs12_keychain_compat.sh
+          /bin/bash -n tools/test_ios_appstore_signing_diagnostic_macos.sh
+          /bin/bash -n tools/test_ios_pkcs12_keychain_compat_macos.sh
+
       - name: Test PKCS#12 modes and fail-closed completion under macOS Bash
         shell: bash
         run: |
           set -euo pipefail
           /bin/bash tools/test_ios_appstore_signing_diagnostic_macos.sh \
             .github/workflows/ios-appstore-signing-diagnostic.yml
+          /bin/bash tools/test_ios_pkcs12_keychain_compat_macos.sh \
+            tools/ios_pkcs12_keychain_compat.sh

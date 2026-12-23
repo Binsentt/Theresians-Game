@@ -34,7 +34,7 @@ jobs:
   export-ios:
     name: Export and verify iOS IPA
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: macos-15
     environment:
       name: ${{ inputs.build_signed == true && vars.IOS_SIGNING_ENABLED == 'true' && 'ios-appstore-release' || 'ios-export-validation' }}
     timeout-minutes: 60
@@ -674,6 +674,19 @@ jobs:
           echo "IOS_XCODE_SCHEME=$scheme" >> "$GITHUB_ENV"
           echo "Verified generated Xcode scheme: $scheme (archive command explicitly selects Release)."
 
+      - name: Select OpenSSL 3 for PKCS#12 compatibility
+        if: ${{ vars.IOS_SIGNING_ENABLED == 'true' && inputs.build_signed == true }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! brew list --versions openssl@3 >/dev/null 2>&1; then
+            brew install openssl@3
+          fi
+          openssl_bin="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$openssl_bin"
+          echo "OPENSSL_BIN=$openssl_bin" >> "$GITHUB_ENV"
+          echo "OpenSSL 3 selected for temporary signing-container compatibility."
+
       - name: Validate Apple signing inputs and archive/export IPA
         if: ${{ vars.IOS_SIGNING_ENABLED == 'true' && inputs.build_signed == true }}
         shell: bash
@@ -685,6 +698,9 @@ jobs:
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
         run: |
           set -euo pipefail
+          set +x
+          umask 077
+          source "$GITHUB_WORKSPACE/tools/ios_pkcs12_keychain_compat.sh"
           for variable_name in IOS_DISTRIBUTION_CERTIFICATE_BASE64 IOS_DISTRIBUTION_CERTIFICATE_PASSWORD IOS_PROVISIONING_PROFILE_BASE64 IOS_PROVISIONING_PROFILE_NAME IOS_KEYCHAIN_PASSWORD; do
             if [[ -z "${!variable_name:-}" ]]; then
               echo "Required Apple signing input is missing: $variable_name" >&2
@@ -787,10 +803,32 @@ jobs:
           echo "IOS_TEMP_KEYCHAIN_PATH=$keychain_path" >> "$GITHUB_ENV"
           security set-keychain-settings -lut 21600 "$keychain_path"
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" "$keychain_path"
-          if ! security import "$certificate_path" -k "$keychain_path" -P "$IOS_DISTRIBUTION_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null 2>&1; then
-            echo "Could not import the Apple Distribution certificate; verify its password and PKCS#12 contents." >&2
+          compat_dir="$RUNNER_TEMP/theresians-quest-p12-compat-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          compat_marker="$compat_dir/.workflow-owned-temp"
+          if [[ -e "$compat_dir" ]]; then
+            echo "The run-specific PKCS#12 compatibility directory already exists; refusing to reuse it." >&2
             exit 1
           fi
+          mkdir -m 700 "$compat_dir"
+          printf '%s\n' "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" > "$compat_marker"
+          chmod 600 "$compat_marker"
+          echo "IOS_P12_COMPAT_DIR=$compat_dir" >> "$GITHUB_ENV"
+          compat_p12="$compat_dir/keychain-compatible.p12"
+          compat_work="$compat_dir/work"
+          IOS_P12_SOURCE_PASSWORD="$IOS_DISTRIBUTION_CERTIFICATE_PASSWORD"
+          export IOS_P12_SOURCE_PASSWORD
+          if ! ios_reencode_pkcs12_for_keychain "$certificate_path" "$compat_p12" "$compat_work" "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"; then
+            unset IOS_P12_SOURCE_PASSWORD IOS_DISTRIBUTION_CERTIFICATE_PASSWORD IOS_P12_TEMP_PASSWORD
+            echo "PKCS12_COMPATIBILITY_REENCODE=FAIL" >&2
+            exit 1
+          fi
+          unset IOS_P12_SOURCE_PASSWORD IOS_DISTRIBUTION_CERTIFICATE_PASSWORD
+          if ! security import "$compat_p12" -k "$keychain_path" -P "$IOS_P12_TEMP_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null 2>&1; then
+            unset IOS_P12_TEMP_PASSWORD
+            echo "Could not import the validated temporary Apple Distribution container into the temporary Keychain." >&2
+            exit 1
+          fi
+          unset IOS_P12_TEMP_PASSWORD
           security list-keychains -d user -s "$keychain_path" login.keychain-db
           security default-keychain -s "$keychain_path"
           security set-key-partition-list -S apple-tool:,apple: -k "$IOS_KEYCHAIN_PASSWORD" "$keychain_path" >/dev/null
@@ -1093,7 +1131,7 @@ jobs:
           printf '%s' "$APPSTORE_API_PRIVATE_KEY" > "$key_path"
           chmod 600 "$key_path"
           trap 'rm -f "$key_path"' EXIT
-          if ! openssl pkey -in "$key_path" -noout >/dev/null 2>&1; then
+          if ! "$OPENSSL_BIN" pkey -in "$key_path" -noout >/dev/null 2>&1; then
             echo "APPSTORE_API_PRIVATE_KEY is not a valid PEM private key." >&2
             exit 1
           fi
@@ -1136,6 +1174,30 @@ jobs:
           if [[ "${IOS_PROFILE_UUID:-}" =~ ^[A-Fa-f0-9-]{36}$ ]]; then
             rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$IOS_PROFILE_UUID.mobileprovision"
           fi
+          compat_cleanup_status=0
+          expected_compat_dir="$RUNNER_TEMP/theresians-quest-p12-compat-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [[ "${IOS_P12_COMPAT_DIR:-}" == "$expected_compat_dir" ]]; then
+            if [[ -f "$expected_compat_dir/.workflow-owned-temp" ]] &&
+               [[ "$(cat "$expected_compat_dir/.workflow-owned-temp")" == "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" ]]; then
+              if [[ -e "$expected_compat_dir/work" ]] &&
+                 [[ ! -f "$expected_compat_dir/work/.workflow-owned-temp" ||
+                    "$(cat "$expected_compat_dir/work/.workflow-owned-temp")" != "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" ]]; then
+                echo "Temporary PKCS#12 work-directory ownership marker did not match; refusing cleanup." >&2
+                compat_cleanup_status=1
+              elif ! rm -rf "$expected_compat_dir" || [[ -e "$expected_compat_dir" ]]; then
+                echo "Temporary PKCS#12 compatibility files could not be removed." >&2
+                compat_cleanup_status=1
+              else
+                echo "PKCS12_COMPAT_CLEANUP=PASS"
+              fi
+            else
+              echo "Temporary PKCS#12 compatibility-directory ownership marker did not match; refusing cleanup." >&2
+              compat_cleanup_status=1
+            fi
+          elif [[ -n "${IOS_P12_COMPAT_DIR:-}" ]]; then
+            echo "Temporary PKCS#12 compatibility path did not match this run; refusing cleanup." >&2
+            compat_cleanup_status=1
+          fi
           rm -f \
             "$RUNNER_TEMP/apple-distribution.p12" \
             "$RUNNER_TEMP/appstore.mobileprovision" \
@@ -1143,6 +1205,9 @@ jobs:
             "$RUNNER_TEMP/ExportOptions.plist" \
             "$RUNNER_TEMP/theresians-quest-ipa-entitlements.plist" \
             "$RUNNER_TEMP/codesign-entitlements.log"
+          if [[ "$compat_cleanup_status" != "0" ]]; then
+            exit "$compat_cleanup_status"
+          fi
           expected_asc_home="$RUNNER_TEMP/theresians-quest-appstore-home-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           if [[ "${APPSTORE_TEMP_HOME:-}" == "$expected_asc_home" && -f "$expected_asc_home/.workflow-owned-temp" ]]; then
             if [[ "$(cat "$expected_asc_home/.workflow-owned-temp")" == "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" ]]; then
