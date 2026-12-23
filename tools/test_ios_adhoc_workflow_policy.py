@@ -180,7 +180,9 @@ class AdHocWorkflowPolicyTests(unittest.TestCase):
         )
 
     def test_ota_host_upload_is_opt_in_and_only_after_signed_ipa_verification(self):
-        self.assertIn("if: ${{ vars.IOS_ADHOC_OTA_ENABLED == 'true' }}", self.adhoc)
+        install_page_guard = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_install_page == true && vars.IOS_ADHOC_OTA_ENABLED == 'true' }}"
+        self.assertEqual(self.adhoc.count(install_page_guard), 3)
+        self.assertRegex(self.adhoc, r"(?ms)publish_install_page:\n.*?default: false")
         self.assertNotRegex(self.adhoc, r"(?m)^\s*IOS_ADHOC_OTA_ENABLED:\s*['\"]?true['\"]?\s*$")
         ota_preflight = self.adhoc.index("Verify the private HTTPS installation host before importing Apple credentials")
         signing_import = self.adhoc.index("Validate and import Apple Distribution assets")
