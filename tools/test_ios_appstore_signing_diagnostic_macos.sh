@@ -75,6 +75,21 @@ fixture_password="synthetic-test-only"
   -out "$tmp/legacy.p12" -passout "pass:$fixture_password" \
   >/dev/null 2>&1
 
+if grep -q 'p12_flags' "$workflow_path"; then
+  echo "RESULT=EMPTY_ARRAY_EXPANSION_REMAINS"
+  exit 1
+fi
+if [[ "$(grep -c 'RESULT=DIAGNOSTIC_PASS' "$workflow_path")" -ne 1 ]] ||
+   ! grep -q 'diagnostic_complete=true' "$workflow_path" ||
+   ! grep -Fq 'diagnostic_terminal_result "$original_status" "$diagnostic_complete" "$cleanup_failed"' "$workflow_path"; then
+  echo "RESULT=TERMINAL_RESULT_GUARD_MISSING"
+  exit 1
+fi
+if [[ "$(grep -c 'run_pkcs12 "$parse_mode" -in "$p12"' "$workflow_path")" -ne 2 ]]; then
+  echo "RESULT=PKCS12_MODE_HELPER_NOT_USED"
+  exit 1
+fi
+
 source "$tmp/helpers.sh"
 test_count=0
 
@@ -88,7 +103,11 @@ for mode in standard legacy; do
     -nocerts -nodes -out "$tmp/$mode-key.pem" 2>/dev/null
   [[ -s "$tmp/$mode-cert.pem" && -s "$tmp/$mode-key.pem" ]]
   test_count=$((test_count + 1))
-  echo "SYNTHETIC_PKCS12_${mode^^}=PASS"
+  if [[ "$mode" == "standard" ]]; then
+    echo "SYNTHETIC_PKCS12_STANDARD=PASS"
+  else
+    echo "SYNTHETIC_PKCS12_LEGACY=PASS"
+  fi
 done
 
 if diagnostic_terminal_result 0 false false >"$tmp/incomplete.txt"; then
@@ -126,6 +145,6 @@ grep -q '^CLEANUP=PASS$' "$tmp/complete.txt"
 grep -q '^VALID_APP_STORE_SIGNING_IDENTITY=TRUE$' "$tmp/complete.txt"
 [[ "$(tail -n 1 "$tmp/complete.txt")" == "RESULT=DIAGNOSTIC_PASS" ]]
 
-test_count=$((test_count + 3))
+test_count=$((test_count + 4))
 echo "SYNTHETIC_TERMINAL_GUARD=PASS"
 echo "TOTAL=$test_count PASS=$test_count FAIL=0"
