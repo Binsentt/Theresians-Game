@@ -133,6 +133,11 @@ ios_reencode_pkcs12_for_keychain() {
     return 1
   fi
   chmod 600 "$verified_key" "$verified_leaf"
+  if ! grep -Eiq 'MAC: sha1, Iteration 200000' "$work_dir/reencoded-p12-info.txt" ||
+     ! grep -Eiq 'pbeWithSHA1And3-KeyTripleDES-CBC, Iteration 200000' "$work_dir/reencoded-p12-info.txt"; then
+    _ios_pkcs12_compat_fail REENCODED_ALGORITHM_VALIDATION
+    return 1
+  fi
 
   output_cert_hash="$("$openssl_bin" x509 -in "$verified_leaf" -outform DER 2>/dev/null |
     "$openssl_bin" dgst -sha256 2>/dev/null | awk '{print toupper($NF)}')" || output_cert_hash=""
