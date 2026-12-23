@@ -40,6 +40,37 @@ jobs:
           set +x
           umask 077
 
+          # BEGIN tested diagnostic helpers
+          run_pkcs12() {
+            local parse_mode="$1"
+            shift
+            case "$parse_mode" in
+              standard) "${OPENSSL_BIN:-openssl}" pkcs12 "$@" ;;
+              legacy) "${OPENSSL_BIN:-openssl}" pkcs12 -legacy "$@" ;;
+              *) return 64 ;;
+            esac
+          }
+
+          diagnostic_terminal_result() {
+            local original_status="$1"
+            local diagnostic_complete="$2"
+            local cleanup_failed="$3"
+
+            if [[ "$cleanup_failed" == "true" ]]; then
+              echo "CLEANUP=FAIL"
+              return 1
+            fi
+            echo "CLEANUP=PASS"
+            if [[ "$original_status" != "0" || "$diagnostic_complete" != "true" ]]; then
+              echo "RESULT=DIAGNOSTIC_INCOMPLETE"
+              return 1
+            fi
+            echo "VALID_APP_STORE_SIGNING_IDENTITY=TRUE"
+            echo "RESULT=DIAGNOSTIC_PASS"
+          }
+          # END tested diagnostic helpers
+
+
           if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
             echo "RESULT=WRONG_BRANCH"
             exit 1
@@ -59,9 +90,11 @@ jobs:
 
           tmp="$(mktemp -d "$RUNNER_TEMP/ios-appstore-signing-diagnostic.XXXXXX")"
           keychain="$RUNNER_TEMP/ios-appstore-signing-diagnostic-$GITHUB_RUN_ID.keychain-db"
+          diagnostic_complete=false
           cleanup() {
             local original_status=$?
             local cleanup_failed=false
+            local final_status=0
             trap - EXIT
 
             if [[ -e "$keychain" ]]; then
@@ -77,17 +110,17 @@ jobs:
             elif tr -d '"' < "$tmp/keychain-list.txt" | grep -Fqx "$keychain"; then
               cleanup_failed=true
             fi
-            rm -rf "$tmp"
+            if ! rm -rf "$tmp" 2>/dev/null; then
+              cleanup_failed=true
+            fi
             if [[ -e "$tmp" ]]; then
               cleanup_failed=true
             fi
 
-            if [[ "$cleanup_failed" == "true" ]]; then
-              echo "CLEANUP=FAIL"
-              exit 1
+            if ! diagnostic_terminal_result "$original_status" "$diagnostic_complete" "$cleanup_failed"; then
+              final_status=1
             fi
-            echo "CLEANUP=PASS"
-            exit "$original_status"
+            exit "$final_status"
           }
           trap cleanup EXIT
 
@@ -137,10 +170,8 @@ jobs:
           fi
 
           info_file="$standard_info"
-          p12_flags=()
           if [[ "$parse_mode" == "legacy" ]]; then
             info_file="$legacy_info"
-            p12_flags=(-legacy)
           fi
           if ! grep -Eiq "Shrouded Keybag|Key bag" "$info_file"; then
             echo "PRIVATE_KEY_BAG=ABSENT"
@@ -149,7 +180,7 @@ jobs:
           fi
           echo "PRIVATE_KEY_BAG=PRESENT"
 
-          if ! openssl pkcs12 "${p12_flags[@]}" -in "$p12" -passin env:P12_PASSWORD -clcerts -nokeys -out "$cert_pem" 2>/dev/null; then
+          if ! run_pkcs12 "$parse_mode" -in "$p12" -passin env:P12_PASSWORD -clcerts -nokeys -out "$cert_pem" 2>/dev/null; then
             echo "RESULT=END_ENTITY_CERTIFICATE_UNREADABLE"
             exit 1
           fi
@@ -234,7 +265,7 @@ jobs:
           fi
 
           cert_public_sha="$(openssl x509 -in "$cert_pem" -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform DER 2>/dev/null | shasum -a 256 | awk '{print $1}')" || cert_public_sha=""
-          key_public_sha="$(openssl pkcs12 "${p12_flags[@]}" -in "$p12" -passin env:P12_PASSWORD -nocerts -nodes 2>/dev/null | openssl pkey -pubout -outform DER 2>/dev/null | shasum -a 256 | awk '{print $1}')" || key_public_sha=""
+          key_public_sha="$(run_pkcs12 "$parse_mode" -in "$p12" -passin env:P12_PASSWORD -nocerts -nodes 2>/dev/null | openssl pkey -pubout -outform DER 2>/dev/null | shasum -a 256 | awk '{print $1}')" || key_public_sha=""
           if [[ -z "$cert_public_sha" || -z "$key_public_sha" || "$cert_public_sha" != "$key_public_sha" ]]; then
             echo "PRIVATE_KEY_CERTIFICATE_MATCH=FALSE"
             echo "RESULT=PRIVATE_KEY_CERTIFICATE_MISMATCH"
@@ -274,5 +305,4 @@ jobs:
             echo "RESULT=NO_VALID_MATCHING_CODE_SIGNING_IDENTITY"
             exit 1
           fi
-          echo "VALID_APP_STORE_SIGNING_IDENTITY=TRUE"
-          echo "RESULT=DIAGNOSTIC_PASS"
+          diagnostic_complete=true
